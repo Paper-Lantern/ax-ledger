@@ -1,6 +1,6 @@
 {
   "name": "ax-ledger",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Git-native, zero-dependency concept and decision ledger for AI coding agents: pull-based context, anti-resurrection guardrails, multi-repo federation, interactive HTML map, MCP server, and built-in evals vs grep.",
   "author": {
     "name": "Paper Lantern"

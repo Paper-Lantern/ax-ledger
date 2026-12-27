@@ -346,6 +346,108 @@ test("Round 7 regressions: querying active replacement directly emits zero spuri
   }
 });
 
+test("v0.2.0 stale-decision detection, range warnings, and false-positive guards", async () => {
+  const { findStaleDecisionRefs, findDecisionRanges } = await import("../src/index.mjs");
+  const retired = [
+    { id: "ADR-0001", statusCanonical: "superseded", supersededBy: ["ADR-0002"], replacedByFiles: ["docs/adr/ADR-0002.md"], file: "docs/adr/ADR-0001.md" },
+    { id: "ADR-0003", statusCanonical: "superseded", supersedeMode: "partial", supersededBy: ["ADR-0004"], file: "docs/adr/ADR-0003.md" },
+    { id: "g18", statusCanonical: "deprecated", supersededBy: ["g27"], file: "docs/decisions.md" },
+  ];
+
+  // Active doc citing ADR-0001 is flagged
+  const hit = findStaleDecisionRefs("---\ntitle: Legacy Guide\nstatus: living\n---\n# Guide\nBased on ADR-0001.\n", retired, { relPath: "docs/legacy.md" });
+  assert.deepEqual(hit.map((h) => h.id), ["ADR-0001"]);
+  assert.deepEqual(hit[0].replacements, ["ADR-0002", "docs/adr/ADR-0002.md"]);
+
+  // Supersession phrasing (EN + KO) is skipped
+  assert.deepEqual(findStaleDecisionRefs("# New Guide\nSupersedes ADR-0001. 이전 g18 방식.\n", retired, { relPath: "docs/new.md" }), []);
+  assert.deepEqual(findStaleDecisionRefs("# 새 문서\n뒤집음: g18.\n", retired, { relPath: "docs/new2.md" }), []);
+
+  // Replacement file listed in replacedByFiles is skipped
+  assert.deepEqual(findStaleDecisionRefs("# Active Spec\nMentions ADR-0001 for context.\n", retired, { relPath: "docs/adr/ADR-0002.md" }), []);
+
+  // Archived doc and partial supersession are skipped
+  assert.deepEqual(findStaleDecisionRefs("---\nstatus: archive\n---\n# Old\nBased on ADR-0001.\n", retired, { relPath: "docs/old.md" }), []);
+  assert.deepEqual(findStaleDecisionRefs("# Partial\nUses ADR-0003.\n", retired, { relPath: "docs/part.md" }), []);
+
+  // Range detection
+  assert.deepEqual(findDecisionRanges("Replaces ADR-001..ADR-005 and g20~g25"), ["ADR-001..ADR-005", "g20~g25"]);
+
+  // checkRepo emits non-blocking STALE_DOC_CITES_RETIRED_DECISION and UNLINKED_DECISION_RANGE
+  const root = makeTemp({
+    "docs/adr/ADR-0001.md": "---\nid: ADR-0001\nstatus: Superseded by ADR-0002\n---\n# ADR-0001: Old\n",
+    "docs/adr/ADR-0002.md": "---\nid: ADR-0002\nstatus: Accepted\n---\n# ADR-0002: New\nSupersedes ADR-0001. Also replaces ADR-0010..ADR-0012.\n",
+    "docs/stale-guide.md": "---\ntitle: Stale Guide\nstatus: living\n---\n# Stale Guide\n\nFollows ADR-0001 strictly.\n",
+    "ax.json": JSON.stringify({
+      name: "drift-test",
+      adr_dirs: ["docs/adr"],
+      search_sources: [{ kind: "doc", dir: "docs" }],
+    }),
+  });
+  try {
+    const res = checkRepo(root);
+    assert.equal(res.ok, true, JSON.stringify(res.problems));
+    const warnCodes = res.warnings.map((w) => w.code);
+    assert.ok(warnCodes.includes("STALE_DOC_CITES_RETIRED_DECISION"), warnCodes.join(","));
+    assert.ok(warnCodes.includes("UNLINKED_DECISION_RANGE"), warnCodes.join(","));
+    const staleWarn = res.warnings.find((w) => w.code === "STALE_DOC_CITES_RETIRED_DECISION");
+    assert.equal(staleWarn.file, "docs/stale-guide.md");
+    assert.equal(staleWarn.decision, "ADR-0001");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v0.2.0 checkRepo changedBase scopes downstream stale docs and rejects unsafe refs", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const root = makeTemp({
+    "docs/adr/ADR-0001.md": "---\nid: ADR-0001\nstatus: Accepted\n---\n# ADR-0001: Cookies\n",
+    "docs/guide.md": "---\ntitle: Auth Guide\nstatus: living\n---\n# Auth Guide\nFollows ADR-0001.\n",
+    "docs/unrelated.md": "# Unrelated\n",
+    "ontology/concepts/c.json": JSON.stringify([{ id: "broken-untouched", name: "Broken Untouched", meaning: "m", where: ["docs/missing.md"] }]),
+    "ax.json": JSON.stringify({
+      name: "diff-repo",
+      concepts_dir: "ontology/concepts",
+      adr_dirs: ["docs/adr"],
+      search_sources: [{ kind: "doc", dir: "docs" }],
+    }),
+  });
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    git("init", "-q");
+    git("config", "user.email", "test@example.invalid");
+    git("config", "user.name", "Tester");
+    git("add", ".");
+    git("commit", "-qm", "base");
+
+    // Add superseding ADR without touching docs/guide.md or broken-untouched card
+    fs.writeFileSync(path.join(root, "docs/adr/ADR-0002.md"), "---\nid: ADR-0002\nstatus: Accepted\n---\n# ADR-0002: JWT\n\n## Status\nAccepted. Supersedes ADR-0001.\n");
+    git("add", ".");
+    git("commit", "-qm", "supersede");
+
+    // Full check sees pre-existing broken card + downstream stale doc warning
+    const full = checkRepo(root);
+    assert.equal(full.ok, false);
+    assert.ok(full.problems.some((p) => p.code === "BROKEN_PATH"));
+    assert.ok(full.warnings.some((w) => w.code === "STALE_DOC_CITES_RETIRED_DECISION" && w.file === "docs/guide.md"));
+
+    // Diff-scoped check sees ONLY downstream stale doc warning, NOT untouched broken card
+    const scoped = checkRepo(root, { changedBase: "HEAD~1" });
+    assert.equal(scoped.ok, true, JSON.stringify(scoped.problems));
+    assert.equal(scoped.problems.length, 0);
+    assert.ok(scoped.warnings.some((w) => w.code === "STALE_DOC_CITES_RETIRED_DECISION" && w.file === "docs/guide.md"));
+    assert.equal(scoped.changed.totalProblems, 1);
+
+    // Unsafe flag-like changedBase rejected
+    const bad = checkRepo(root, { changedBase: "--exec=id" });
+    assert.equal(bad.ok, false);
+    assert.equal(bad.problems[0].code, "INVALID_CHANGED_BASE");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+
 
 
 

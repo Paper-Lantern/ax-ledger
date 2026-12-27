@@ -125,17 +125,34 @@ export function buildBrief(root, query, {
     .slice(0, compact ? 4 : 6)
     .map((n) => ({ id: n.id, name: n.name, type: n.type, status: n.status, file: n.file }));
 
-  const docHits = capPerFile(
+  const docPicked = capPerFile(
     picked.filter((h) => h.item.kind !== "concept" && h.item.kind !== "decision"),
     2,
-  )
-    .slice(0, compact ? 3 : 5)
-    .map((h) => ({
-      kind: h.item.kind,
-      title: h.item.title,
-      file: h.item.line ? `${h.item.file}:${h.item.line}` : h.item.file,
-      excerpt: clip(h.item.text, compact ? 110 : 160),
-    }));
+  ).slice(0, compact ? 3 : 5);
+  const docHits = docPicked.map((h) => ({
+    kind: h.item.kind,
+    title: h.item.title,
+    file: h.item.line ? `${h.item.file}:${h.item.line}` : h.item.file,
+    excerpt: clip(h.item.text, compact ? 110 : 160),
+    ...(h.item.staleDecisionRefs?.length ? { staleDecisionRefs: h.item.staleDecisionRefs } : {}),
+  }));
+
+  const staleWarnings = [];
+  const seenStaleWarn = new Set();
+  for (const h of docPicked) {
+    for (const ref of h.item.staleDecisionRefs ?? []) {
+      const key = `${h.item.file}:${ref.id}`;
+      if (seenStaleWarn.has(key)) continue;
+      seenStaleWarn.add(key);
+      const repl = ref.replacements?.length ? ` (→ ${ref.replacements.join(", ")})` : "";
+      staleWarnings.push({
+        kind: "stale_doc",
+        file: h.item.file,
+        decision: ref.id,
+        text: `Doc "${h.item.file}" cites retired decision ${ref.id}${repl} — consider archiving or adding replaced_by`,
+      });
+    }
+  }
 
   const alwaysInclude = (mf.brief?.always_include ?? [])
     .map((a) => ({ title: a.title, file: a.file, text: readExcerpt(absRoot, a.file, a.max_lines ?? 6, compact ? 220 : 380) }))
@@ -150,7 +167,7 @@ export function buildBrief(root, query, {
     peerNotes = runs.filter((r) => r.note && r.results.length).map((r) => `${r.name}: ${r.note}`);
     peerWarnings = runs.flatMap((r) => r.warnings ?? []);
   }
-  const warnings = [...ownWarnings, ...peerWarnings].slice(0, 4);
+  const warnings = [...ownWarnings, ...staleWarnings, ...peerWarnings].slice(0, 4);
 
   const lines = [`=== AX Brief [${mf.name}]: "${query}" ===`];
   const pushSection = (heading, bodyLines) => {

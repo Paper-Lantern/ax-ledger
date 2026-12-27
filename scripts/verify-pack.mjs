@@ -27,6 +27,7 @@ try {
     "package/src/index.mjs",
     "package/action.yml",
     "package/skills/ax-ledger/SKILL.md",
+    "package/skills/ax-ledger-care/SKILL.md",
     "package/.claude-plugin/plugin.json",
     "package/README.md",
     "package/LICENSE",

@@ -1,12 +1,16 @@
 // Ledger integrity, path containment, security, anti-resurrection, ADR chain, peer, and coverage checker
 // with text/JSON/Markdown/SARIF 2.1.0 output.
 // Zero dependencies (Node 18+ standard library only).
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { peerRootOf, validatePeerPath } from "./federation.mjs";
 import { cardPaths, cardWords, collectFiles, loadCards, loadDecisions, loadManifest, normalizeStatus, realPathSafe, safeResolveInside, toPosix } from "./manifest.mjs";
-import { parseFrontMatter } from "./markdown.mjs";
+import { findDecisionRanges, findStaleDecisionRefs, parseFrontMatter } from "./markdown.mjs";
 import { normName } from "./tokenize.mjs";
+
+const CHANGED_BASE_RE = /^[A-Za-z0-9._/@^~-]+$/;
+const SUPERSEDE_CUE_RE = /\b(?:supersedes?|replaces?|superseded|replaced|deprecated|overturns?|abolishes?|retires?)\b|뒤집음|대체|폐지|폐기|보류/i;
 
 const TOP_DOC_IGNORE = new Set([".git", "node_modules", ".ax-cache", ".github", "src", "lib", "bin", "test", "tests", "examples", "dist", "build", "coverage", ".claude-plugin", "scripts"]);
 
@@ -93,7 +97,59 @@ function isRetiredDocFile(absRoot, rel, retiredAdrFiles) {
   }
 }
 
-export function checkRepo(root) {
+function stripGitQuotedPath(raw) {
+  const s = String(raw ?? "").trim();
+  if (s.startsWith('"') && s.endsWith('"')) {
+    return s.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+  }
+  return s;
+}
+
+function collectChangedFiles(absRoot, changedBase) {
+  if (typeof changedBase !== "string" || !changedBase.trim() || changedBase.startsWith("-") || !CHANGED_BASE_RE.test(changedBase)) {
+    return {
+      ok: false,
+      code: "INVALID_CHANGED_BASE",
+      message: `Invalid --changed base ref: "${changedBase}" (must match ${CHANGED_BASE_RE.source} and not start with "-")`,
+    };
+  }
+  const files = new Set();
+  try {
+    const diffOut = execFileSync("git", ["diff", "--name-only", `${changedBase}...HEAD`], {
+      cwd: absRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    for (const line of diffOut.split(/\r?\n/)) {
+      const clean = toPosix(stripGitQuotedPath(line));
+      if (clean) files.add(clean);
+    }
+  } catch (e) {
+    const detail = String(e.stderr || e.message || "").trim().split(/\r?\n/)[0];
+    return {
+      ok: false,
+      code: "GIT_DIFF_UNAVAILABLE",
+      message: `git diff failed for base "${changedBase}": ${detail || "unavailable"}`,
+    };
+  }
+  try {
+    const stOut = execFileSync("git", ["status", "--porcelain=v1", "-uall"], {
+      cwd: absRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    for (const line of stOut.split(/\r?\n/)) {
+      if (!line || line.length < 4) continue;
+      let filePart = line.slice(3);
+      if (filePart.includes(" -> ")) filePart = filePart.split(" -> ").pop();
+      const clean = toPosix(stripGitQuotedPath(filePart));
+      if (clean) files.add(clean);
+    }
+  } catch { /* ignore status failure if diff succeeded */ }
+  return { ok: true, files };
+}
+
+export function checkRepo(root, { changedBase = null } = {}) {
   const absRoot = realPathSafe(root);
   if (!existsSync(absRoot) || !statSync(absRoot).isDirectory()) {
     return {
@@ -106,6 +162,24 @@ export function checkRepo(root) {
       warnings: [],
       skipped: [],
     };
+  }
+
+  let changedSet = null;
+  if (changedBase !== null && changedBase !== undefined && changedBase !== "") {
+    const diffRes = collectChangedFiles(absRoot, String(changedBase));
+    if (!diffRes.ok) {
+      return {
+        ok: false,
+        repo: path.basename(absRoot),
+        zeroConfig: true,
+        cards: 0,
+        decisions: 0,
+        problems: [{ code: diffRes.code, file: "ax.json", message: diffRes.message }],
+        warnings: [],
+        skipped: [],
+      };
+    }
+    changedSet = diffRes.files;
   }
 
   const { manifest, file: manifestFile, error: manifestError } = loadManifest(absRoot);
@@ -167,21 +241,22 @@ export function checkRepo(root) {
   const required = Array.isArray(manifest.required_fields) ? manifest.required_fields : ["id", "name", "meaning"];
   for (const c of cards) {
     const at = `${c._file} ${c.id ?? "(no id)"}`;
+    const cardId = c.id ? { cardId: c.id } : {};
     for (const field of required) {
       const val = c[field];
       if (val === undefined || val === null || val === "" || (Array.isArray(val) && !val.length)) {
-        problems.push({ code: "MISSING_FIELD", file: c._file, message: `${at}: required field "${field}" is empty` });
+        problems.push({ code: "MISSING_FIELD", file: c._file, ...cardId, message: `${at}: required field "${field}" is empty` });
       }
     }
     if (manifest.kinds && c.kind && !manifest.kinds.includes(c.kind)) {
-      problems.push({ code: "INVALID_KIND", file: c._file, message: `${at}: kind "${c.kind}" is not in allowed kinds (${manifest.kinds.join(", ")})` });
+      problems.push({ code: "INVALID_KIND", file: c._file, ...cardId, message: `${at}: kind "${c.kind}" is not in allowed kinds (${manifest.kinds.join(", ")})` });
     }
     const st = normalizeStatus(c.status);
     if (manifest.statuses && c.status && !manifest.statuses.includes(st.raw)) {
-      problems.push({ code: "INVALID_STATUS", file: c._file, message: `${at}: status "${st.raw}" is not in allowed statuses (${manifest.statuses.join(", ")})` });
+      problems.push({ code: "INVALID_STATUS", file: c._file, ...cardId, message: `${at}: status "${st.raw}" is not in allowed statuses (${manifest.statuses.join(", ")})` });
     }
     if (c.id) {
-      if (ids.has(c.id)) problems.push({ code: "DUPLICATE_ID", file: c._file, message: `${at}: duplicate id (also in ${ids.get(c.id)})` });
+      if (ids.has(c.id)) problems.push({ code: "DUPLICATE_ID", file: c._file, ...cardId, message: `${at}: duplicate id (also in ${ids.get(c.id)})` });
       else ids.set(c.id, c._file);
     }
     for (const w of cardWords(c)) {
@@ -189,7 +264,7 @@ export function checkRepo(root) {
       const nw = normName(w);
       if (!nw) continue;
       if (names.has(nw) && names.get(nw) !== c.id) {
-        problems.push({ code: "DUPLICATE_NAME", file: c._file, message: `${at}: name/alias "${w}" collides with "${names.get(nw)}"` });
+        problems.push({ code: "DUPLICATE_NAME", file: c._file, ...cardId, message: `${at}: name/alias "${w}" collides with "${names.get(nw)}"` });
       } else {
         names.set(nw, c.id);
       }
@@ -197,13 +272,13 @@ export function checkRepo(root) {
 
     const paths = cardPaths(c, manifest.path_fields);
     if (manifest.require_path && !paths.length) {
-      problems.push({ code: "MISSING_PATH", file: c._file, message: `${at}: at least one source path (${manifest.path_fields.join("/")}) is required` });
+      problems.push({ code: "MISSING_PATH", file: c._file, ...cardId, message: `${at}: at least one source path (${manifest.path_fields.join("/")}) is required` });
     }
     const nonOptionalPaths = [];
     for (const p of paths) {
       const check = pathExists(absRoot, p, cachedRelFiles);
       if (check.escaped) {
-        problems.push({ code: "PATH_OUTSIDE_ROOT", file: c._file, message: `${at}: path escapes repo root (${p})` });
+        problems.push({ code: "PATH_OUTSIDE_ROOT", file: c._file, ...cardId, message: `${at}: path escapes repo root (${p})` });
         continue;
       }
       if (p.startsWith("optional:")) {
@@ -212,7 +287,7 @@ export function checkRepo(root) {
       }
       nonOptionalPaths.push(p);
       if (!check.ok) {
-        problems.push({ code: "BROKEN_PATH", file: c._file, message: `${at}: path not found (${p})` });
+        problems.push({ code: "BROKEN_PATH", file: c._file, ...cardId, message: `${at}: path not found (${p})` });
       }
     }
 
@@ -221,6 +296,7 @@ export function checkRepo(root) {
       problems.push({
         code: "ACTIVE_CARD_ON_RETIRED_DOC",
         file: c._file,
+        ...cardId,
         message: `${at}: active concept points exclusively to deprecated/superseded doc(s): ${nonOptionalPaths.join(", ")}`,
       });
     }
@@ -233,6 +309,7 @@ export function checkRepo(root) {
         problems.push({
           code: "MISSING_REPLACEMENT",
           file: c._file,
+          ...cardId,
           message: `${at}: deprecated concept needs status.replaced_by (list of active IDs) or status.instead (one-line explanation)`,
         });
       }
@@ -241,17 +318,17 @@ export function checkRepo(root) {
       const list = st[key];
       if (list === undefined) continue;
       if (!Array.isArray(list)) {
-        problems.push({ code: "INVALID_REPLACEMENT", file: c._file, message: `${at}: status.${key} must be an array of concept IDs` });
+        problems.push({ code: "INVALID_REPLACEMENT", file: c._file, ...cardId, message: `${at}: status.${key} must be an array of concept IDs` });
         continue;
       }
       for (const target of list) {
         const t = byId.get(target);
         if (!t) {
-          problems.push({ code: "BROKEN_REPLACEMENT", file: c._file, message: `${at}: status.${key} target "${target}" not found` });
+          problems.push({ code: "BROKEN_REPLACEMENT", file: c._file, ...cardId, message: `${at}: status.${key} target "${target}" not found` });
         } else if (key === "replaced_by") {
           const tCanon = normalizeStatus(t.status).canonical;
           if (tCanon === "deprecated" || tCanon === "superseded") {
-            problems.push({ code: "DEPRECATED_CHAIN", file: c._file, message: `${at}: status.replaced_by target "${target}" is also ${tCanon}` });
+            problems.push({ code: "DEPRECATED_CHAIN", file: c._file, ...cardId, message: `${at}: status.replaced_by target "${target}" is also ${tCanon}` });
           }
         }
       }
@@ -259,7 +336,7 @@ export function checkRepo(root) {
     if (c.part_of && st.canonical === "active") {
       const parent = byId.get(c.part_of);
       if (parent && normalizeStatus(parent.status).canonical === "deprecated") {
-        problems.push({ code: "ACTIVE_UNDER_DEPRECATED", file: c._file, message: `${at}: active concept has part_of "${c.part_of}" which is deprecated` });
+        problems.push({ code: "ACTIVE_UNDER_DEPRECATED", file: c._file, ...cardId, message: `${at}: active concept has part_of "${c.part_of}" which is deprecated` });
       }
     }
 
@@ -269,7 +346,7 @@ export function checkRepo(root) {
       const targets = Array.isArray(val) ? val : typeof val === "string" && val ? [val] : [];
       for (const target of targets) {
         if (!byId.has(target)) {
-          problems.push({ code: "BROKEN_EDGE", file: c._file, message: `${at}: ${field} target "${target}" not found` });
+          problems.push({ code: "BROKEN_EDGE", file: c._file, ...cardId, message: `${at}: ${field} target "${target}" not found` });
         }
       }
     }
@@ -277,7 +354,7 @@ export function checkRepo(root) {
     // External ref checks
     if (c.external_refs !== undefined) {
       if (!Array.isArray(c.external_refs)) {
-        problems.push({ code: "INVALID_EXTERNAL_REFS", file: c._file, message: `${at}: external_refs must be an array` });
+        problems.push({ code: "INVALID_EXTERNAL_REFS", file: c._file, ...cardId, message: `${at}: external_refs must be an array` });
       } else {
         const peerDirs = new Map();
         for (const p of manifest.peers ?? []) {
@@ -289,30 +366,30 @@ export function checkRepo(root) {
         }
         for (const [i, ref] of c.external_refs.entries()) {
           if (!ref || typeof ref !== "object" || !String(ref.peer ?? "").trim() || !String(ref.id ?? "").trim()) {
-            problems.push({ code: "INVALID_EXTERNAL_REF", file: c._file, message: `${at}: external_refs[${i}] needs "peer" and "id"` });
+            problems.push({ code: "INVALID_EXTERNAL_REF", file: c._file, ...cardId, message: `${at}: external_refs[${i}] needs "peer" and "id"` });
             continue;
           }
           const peerName = String(ref.peer).trim();
           const mappedPeerDir = peerDirs.get(peerName);
           const badPeerName = peerName === "." || peerName === ".." || peerName.includes("/") || peerName.includes("\\") || path.isAbsolute(peerName);
           if (badPeerName) {
-            problems.push({ code: "PATH_OUTSIDE_ROOT", file: c._file, message: `${at}: external_refs[${i}] peer "${peerName}" is invalid or escapes sibling workspace` });
+            problems.push({ code: "PATH_OUTSIDE_ROOT", file: c._file, ...cardId, message: `${at}: external_refs[${i}] peer "${peerName}" is invalid or escapes sibling workspace` });
             continue;
           }
           if (ref.path) {
             const rawRef = String(ref.path);
             const normRef = path.posix.normalize(toPosix(rawRef));
             if (path.isAbsolute(rawRef) || /^[A-Za-z]:[\\/]/.test(rawRef) || normRef === ".." || normRef.startsWith("../")) {
-              problems.push({ code: "PATH_OUTSIDE_ROOT", file: c._file, message: `${at}: external_refs[${i}] path escapes peer root (${ref.path})` });
+              problems.push({ code: "PATH_OUTSIDE_ROOT", file: c._file, ...cardId, message: `${at}: external_refs[${i}] path escapes peer root (${ref.path})` });
               continue;
             }
             const pd = mappedPeerDir ?? path.resolve(absRoot, "..", peerName);
             if (existsSync(pd)) {
               const safeRef = safeResolveInside(pd, ref.path);
               if (!safeRef) {
-                problems.push({ code: "PATH_OUTSIDE_ROOT", file: c._file, message: `${at}: external_refs[${i}] path escapes peer root (${ref.path})` });
+                problems.push({ code: "PATH_OUTSIDE_ROOT", file: c._file, ...cardId, message: `${at}: external_refs[${i}] path escapes peer root (${ref.path})` });
               } else if (!existsSync(safeRef)) {
-                warnings.push({ code: "BROKEN_EXTERNAL_REF", file: c._file, message: `${at}: external_refs[${i}] (${peerName}) path not found: ${ref.path}` });
+                warnings.push({ code: "BROKEN_EXTERNAL_REF", file: c._file, ...cardId, message: `${at}: external_refs[${i}] (${peerName}) path not found: ${ref.path}` });
               }
             }
           }
@@ -324,14 +401,78 @@ export function checkRepo(root) {
   // Decision / ADR supersede chain checks
   for (const d of dangling) {
     if (d.kind === "superseded_by") {
-      problems.push({ code: "DANGLING_SUPERSEDED_BY", file: d.file, message: `${d.from}: superseded_by target "${d.target}" not found` });
+      problems.push({ code: "DANGLING_SUPERSEDED_BY", file: d.file, decision: d.from, message: `${d.from}: superseded_by target "${d.target}" not found` });
     } else {
-      warnings.push({ code: "DANGLING_SUPERSEDES", file: d.file, message: `${d.from}: supersedes target "${d.target}" not found` });
+      warnings.push({ code: "DANGLING_SUPERSEDES", file: d.file, decision: d.from, message: `${d.from}: supersedes target "${d.target}" not found` });
     }
   }
   for (const cyc of cycles) {
     const firstDec = decisions.find((d) => String(d.id).toUpperCase() === String(cyc[0]).toUpperCase());
-    problems.push({ code: "SUPERSEDE_CYCLE", file: firstDec?.file ?? manifest.adr_dirs?.[0] ?? "docs", message: `Decision supersede cycle: ${cyc.join(" -> ")}` });
+    problems.push({ code: "SUPERSEDE_CYCLE", file: firstDec?.file ?? manifest.adr_dirs?.[0] ?? "docs", decision: cyc[0], message: `Decision supersede cycle: ${cyc.join(" -> ")}` });
+  }
+  for (const d of decisions) {
+    if (!SUPERSEDE_CUE_RE.test(d.text ?? "")) continue;
+    const ranges = findDecisionRanges(d.text ?? "");
+    for (const r of ranges) {
+      warnings.push({
+        code: "UNLINKED_DECISION_RANGE",
+        file: d.file,
+        decision: d.id,
+        message: `${d.id}: decision range "${r}" is not auto-expanded — list explicit decision IDs to link supersession`,
+      });
+    }
+  }
+
+  // Active Markdown docs citing fully retired decisions (non-blocking drift warnings)
+  const retiredDecisions = decisions.filter(
+    (d) => (d.supersededBy?.length && (d.supersedeMode === "full" || !d.supersedeMode))
+      || d.statusCanonical === "deprecated"
+      || d.statusCanonical === "superseded",
+  );
+  if (retiredDecisions.length) {
+    const decisionFiles = new Set(decisions.filter((d) => !d.fromTable && d.file).map((d) => toPosix(d.file).replace(/^\.\//, "")));
+    const tableFiles = new Set((manifest.decision_tables ?? []).map((t) => toPosix(t).replace(/^\.\//, "")));
+    const scannedDocs = new Set();
+    for (const src of manifest.search_sources ?? []) {
+      const files = [];
+      for (const p of src.paths ?? []) {
+        const full = safeResolveInside(absRoot, p);
+        if (full && existsSync(full) && statSync(full).isFile()) files.push(full);
+      }
+      if (src.dir) {
+        const dirFull = safeResolveInside(absRoot, src.dir);
+        if (dirFull && existsSync(dirFull)) {
+          for (const f of collectFiles(dirFull, {
+            recursive: src.recursive !== false,
+            maxDepth: src.max_depth ?? 4,
+            ext: src.ext ?? ".md",
+            ignore: src.ignore ?? [],
+            ignoreDirs: src.ignore_dirs ?? [],
+          })) {
+            const safeF = safeResolveInside(absRoot, path.relative(absRoot, f));
+            if (safeF) files.push(safeF);
+          }
+        }
+      }
+      for (const f of files) {
+        const rel = toPosix(path.relative(absRoot, f));
+        if (!rel.endsWith(".md") || scannedDocs.has(rel) || decisionFiles.has(rel) || tableFiles.has(rel)) continue;
+        scannedDocs.add(rel);
+        try {
+          const raw = readFileSync(f, "utf8");
+          for (const ref of findStaleDecisionRefs(raw, retiredDecisions, { relPath: rel })) {
+            const repl = ref.replacements.length ? ` (→ ${ref.replacements.join(", ")})` : "";
+            warnings.push({
+              code: "STALE_DOC_CITES_RETIRED_DECISION",
+              file: rel,
+              decision: ref.id,
+              replacements: ref.replacements,
+              message: `Active doc "${rel}" cites retired decision ${ref.id}${repl}; consider archiving or adding replaced_by`,
+            });
+          }
+        } catch { /* unreadable fallback */ }
+      }
+    }
   }
 
   // Peer config validation (reject arbitrary command/env execution and out-of-workspace paths)
@@ -418,20 +559,58 @@ export function checkRepo(root) {
     }
   }
 
+  let outProblems = problems;
+  let outWarnings = warnings;
+  let changed = null;
+  if (changedSet !== null) {
+    const impactedDecisions = new Set();
+    for (const d of decisions) {
+      if (!d.file || !changedSet.has(toPosix(d.file).replace(/^\.\//, ""))) continue;
+      if (d.id) impactedDecisions.add(String(d.id).toUpperCase());
+      for (const ref of d.supersedes ?? []) impactedDecisions.add(String(ref).toUpperCase());
+      for (const ref of d.supersededBy ?? []) impactedDecisions.add(String(ref).toUpperCase());
+    }
+    const impactedCards = new Set();
+    for (const c of cards) {
+      const fileHit = c._file && changedSet.has(toPosix(c._file).replace(/^\.\//, ""));
+      const pathHit = cardPaths(c, manifest.path_fields).some((p) => changedSet.has(toPosix(p).replace(/^optional:/, "").split("#")[0].replace(/^\.\//, "")));
+      if ((fileHit || pathHit) && c.id) impactedCards.add(c.id);
+    }
+    const inScope = (entry) => {
+      const normFile = toPosix(entry.file ?? "").replace(/^\.\//, "");
+      if (changedSet.has(normFile)) return true;
+      if (entry.decision && impactedDecisions.has(String(entry.decision).toUpperCase())) return true;
+      if (entry.cardId && impactedCards.has(entry.cardId)) return true;
+      return false;
+    };
+    outProblems = problems.filter(inScope);
+    outWarnings = warnings.filter(inScope);
+    changed = {
+      base: String(changedBase),
+      files: [...changedSet].sort(),
+      totalProblems: problems.length,
+      totalWarnings: warnings.length,
+    };
+  }
+
   return {
-    ok: problems.length === 0,
+    ok: outProblems.length === 0,
     repo: manifest.name,
     zeroConfig: manifest.zeroConfig,
     cards: cards.length,
     decisions: decisions.length,
-    problems,
-    warnings,
+    problems: outProblems,
+    warnings: outWarnings,
     skipped,
+    ...(changed ? { changed } : {}),
   };
 }
 
 export function formatCheckText(res) {
   const lines = [];
+  if (res.changed) {
+    lines.push(`Scope: changed vs ${res.changed.base} (${res.changed.files.length} file${res.changed.files.length === 1 ? "" : "s"}; repo totals problems=${res.changed.totalProblems} warnings=${res.changed.totalWarnings})`);
+  }
   for (const p of res.problems) lines.push(`ERROR [${p.code}] ${p.file}: ${p.message}`);
   for (const w of res.warnings) lines.push(`WARN  [${w.code}] ${w.file}: ${w.message}`);
   for (const s of res.skipped) lines.push(`SKIP  [${s.code}] ${s.file}: ${s.message}`);
@@ -444,6 +623,7 @@ export function formatCheckMarkdown(res) {
   const lines = [
     `### ax-ledger check — ${badge} (\`${res.repo}\`)`,
     "",
+    ...(res.changed ? [`- Scope: changed vs \`${res.changed.base}\` (${res.changed.files.length} files; repo totals: ${res.changed.totalProblems} problems, ${res.changed.totalWarnings} warnings)`] : []),
     `- Cards: ${res.cards} · Decisions: ${res.decisions} · Problems: ${res.problems.length} · Warnings: ${res.warnings.length} · Skipped: ${res.skipped.length}`,
   ];
   if (res.problems.length) {

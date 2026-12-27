@@ -5,14 +5,14 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { applySupersedeGraph, estimateTokens, parseAdrFile, parseDecisionTable, parseMarkdownSections } from "./markdown.mjs";
+import { applySupersedeGraph, estimateTokens, findStaleDecisionRefs, parseAdrFile, parseDecisionTable, parseMarkdownSections } from "./markdown.mjs";
 import { buildSynonymMap } from "./search.mjs";
 import { normName } from "./tokenize.mjs";
 
 export const DEFAULT_PATH_FIELDS = ["where", "docs", "code", "data"];
 export const DEFAULT_EDGE_FIELDS = ["related", "guards", "part_of"];
 export const NON_CARD_FILES = new Set(["ax.json", "evals.json", "search_evals.json", "peers.json"]);
-export const INDEX_VERSION = 5;
+export const INDEX_VERSION = 6;
 
 const ROOT_DOC_CANDIDATES = ["README.md", "AGENTS.md", "CLAUDE.md", "ARCHITECTURE.md", "CONTRIBUTING.md", "DESIGN.md"];
 const CHANGELOG_CANDIDATES = ["CHANGELOG.md"];
@@ -302,6 +302,12 @@ export function buildRepoIndex(root, manifest = loadManifest(root).manifest, car
     // Only stamp file-level status from standalone ADR files, never from a single row in a decision table.
     if (!d.fromTable && d.file) decisionByFile.set(d.file, d);
   }
+  const decisionTableFiles = new Set((manifest.decision_tables ?? []).map((t) => toPosix(t).replace(/^\.\//, "")));
+  const retiredDecisions = decisions.filter(
+    (d) => (d.supersededBy?.length && (d.supersedeMode === "full" || !d.supersedeMode))
+      || d.statusCanonical === "deprecated"
+      || d.statusCanonical === "superseded",
+  );
 
   for (const src of manifest.search_sources ?? []) {
     const kind = src.kind || "doc";
@@ -345,6 +351,18 @@ export function buildRepoIndex(root, manifest = loadManifest(root).manifest, car
           if (adr.replacedByFiles?.length) s.replacedByFiles = adr.replacedByFiles;
           if (adr.statusCanonical) s.statusCanonical = adr.statusCanonical;
         }
+      } else if (retiredDecisions.length && !decisionTableFiles.has(rel) && rel.endsWith(".md")) {
+        try {
+          const rawDoc = readFileSync(f, "utf8");
+          const staleRefs = findStaleDecisionRefs(rawDoc, retiredDecisions, { relPath: rel });
+          if (staleRefs.length) {
+            for (const s of sections) {
+              if (s.statusCanonical !== "deprecated" && s.statusCanonical !== "superseded") {
+                s.staleDecisionRefs = staleRefs;
+              }
+            }
+          }
+        } catch { /* unreadable fallback */ }
       }
       items.push(...sections);
     }

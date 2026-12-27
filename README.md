@@ -24,7 +24,7 @@ Works on any repository immediately — no `ax.json` required, and stores its di
 
 ```bash
 # Universal install from the GitHub Release tarball (no npm registry required; works on npm 10/11/12+)
-curl -fsSLO https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.1/ax-ledger-0.1.1.tgz && npm i -g ./ax-ledger-0.1.1.tgz
+curl -fsSLO https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.2.0/ax-ledger-0.2.0.tgz && npm i -g ./ax-ledger-0.2.0.tgz
 
 ax-ledger --root /path/to/repo search "authentication"
 ax-ledger --root /path/to/repo brief "webhook retries"
@@ -34,10 +34,10 @@ ax-ledger --root /path/to/repo map --out ax-map.html
 Or run one-shot without installing globally (flags below target npm 12+ defaults; npm 10/11 users can omit `--allow-remote=root` / `--allow-git=root`):
 
 ```bash
-npx --yes --allow-remote=root https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.1/ax-ledger-0.1.1.tgz --root /path/to/repo search "authentication"
+npx --yes --allow-remote=root https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.2.0/ax-ledger-0.2.0.tgz --root /path/to/repo search "authentication"
 
 # Or via Git specifier
-npx --yes --allow-git=root github:Paper-Lantern/ax-ledger#v0.1.1 --root /path/to/repo search "authentication"
+npx --yes --allow-git=root github:Paper-Lantern/ax-ledger#v0.2.0 --root /path/to/repo search "authentication"
 ```
 
 Or run from a local checkout on the included 3-repo federated showcase:
@@ -134,7 +134,7 @@ Re-run: `npm run eval:scale`. Full breakdown & actual R@1 misses: [`eval/SCALE_R
 | `ax-ledger brief "<task>"` | `브리핑` | Strictly budgeted pull briefing (`--budget N`, `--compact`, `--with-peers`, `--json`) |
 | `ax-ledger graph [term]` | `그래프` | Concept/ADR/external-ref graph or filtered subgraph (`--format text\|json\|mermaid`) |
 | `ax-ledger map` | `지도` | Offline single-file interactive HTML explorer (`--with-eval`, `--out <file>`) |
-| `ax-ledger check` | `점검` | Schema, path containment, `UNSAFE_PEER_CMD`, anti-resurrection, ADR chain & coverage checks (`--format text\|json\|markdown\|sarif`) |
+| `ax-ledger check` | `점검` | Schema, path containment, `UNSAFE_PEER_CMD`, anti-resurrection, ADR chain, stale-doc drift & coverage checks (`--changed <ref>`, `--format text\|json\|markdown\|sarif`) |
 | `ax-ledger eval` | `시험` | Compare `ax` vs word-boundary `grep` (`--baseline`, `--fail-on-regression`, `--json`) |
 | `ax-ledger list` | `목록` | List concept cards and lifecycle statuses |
 | `ax-ledger misses` | `못찾은말` | Review logged missed queries (disabled automatically in zero-config mode or via `AX_MISS_LOG=off`) |
@@ -142,7 +142,7 @@ Re-run: `npm run eval:scale`. Full breakdown & actual R@1 misses: [`eval/SCALE_R
 
 ## CLI Bin Aliases
 
-Because an unrelated website-auditing package owns the bare `ax` binary on npm, `package.json` exposes `ax-ledger` (primary unambiguous name) and `ax` (short local alias). Releases are currently distributed via GitHub Release tarballs and `github:Paper-Lantern/ax-ledger#v0.1.1`; `npx ax-ledger` via npmjs.com will follow once npm registry publishing is enabled.
+Because an unrelated website-auditing package owns the bare `ax` binary on npm, `package.json` exposes `ax-ledger` (primary unambiguous name) and `ax` (short local alias). Releases are currently distributed via GitHub Release tarballs and `github:Paper-Lantern/ax-ledger#v0.2.0`; `npx ax-ledger` via npmjs.com will follow once npm registry publishing is enabled.
 
 ## MCP Server (Claude Code / Cursor / Codex)
 
@@ -162,8 +162,9 @@ Exposes 6 read-only pull tools (`ax_lookup`, `ax_search`, `ax_brief`, `ax_graph`
 ## GitHub Actions / CI
 
 ```yaml
-- uses: Paper-Lantern/ax-ledger@v0.1.1
+- uses: Paper-Lantern/ax-ledger@v0.2.0
   with:
+    changed-base: origin/main
     sarif-file: ax-check.sarif
     eval-file: ontology/search_evals.json
     baseline: .ax-baseline.json
@@ -180,7 +181,7 @@ Exposes 6 read-only pull tools (`ax_lookup`, `ax_search`, `ax_brief`, `ax_graph`
 - Changelog: [`CHANGELOG.md`](CHANGELOG.md)
 - Compact Benchmark (`acme-workspace`): [`eval/RESULTS.md`](eval/RESULTS.md)
 - Scale Benchmark (Forgemesh, 192 files / 4 repos): [`eval/SCALE_RESULTS.md`](eval/SCALE_RESULTS.md)
-- Agent Skill: [`skills/ax-ledger/SKILL.md`](skills/ax-ledger/SKILL.md)
+- Agent Skills: [`skills/ax-ledger/SKILL.md`](skills/ax-ledger/SKILL.md) · [`skills/ax-ledger-care/SKILL.md`](skills/ax-ledger-care/SKILL.md)
 
 ## Verification
 

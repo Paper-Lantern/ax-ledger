@@ -25,6 +25,10 @@ inputs:
     description: "Exit non-zero if eval regresses against baseline"
     required: false
     default: "false"
+  changed-base:
+    description: "Optional git base ref to scope checks to changed files and impacted decisions/cards"
+    required: false
+    default: ""
 
 runs:
   using: "composite"
@@ -35,12 +39,17 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
         INPUT_ROOT: ${{ inputs.root }}
         INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_CHANGED_BASE: ${{ inputs.changed-base }}
       run: |
         set -euo pipefail
+        CHECK_ARGS=(--root "$INPUT_ROOT" check)
+        if [ -n "$INPUT_CHANGED_BASE" ]; then
+          CHECK_ARGS+=(--changed "$INPUT_CHANGED_BASE")
+        fi
         if [ -n "$INPUT_SARIF_FILE" ]; then
           TMP_SARIF="$(mktemp)"
           EXIT_CODE=0
-          node "$ACTION_PATH/bin/ax.mjs" --root "$INPUT_ROOT" check --format sarif > "$TMP_SARIF" || EXIT_CODE=$?
+          node "$ACTION_PATH/bin/ax.mjs" "${CHECK_ARGS[@]}" --format sarif > "$TMP_SARIF" || EXIT_CODE=$?
           if [ -s "$TMP_SARIF" ] && node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$TMP_SARIF"; then
             mkdir -p "$(dirname "$INPUT_SARIF_FILE")"
             mv "$TMP_SARIF" "$INPUT_SARIF_FILE"
@@ -49,7 +58,7 @@ runs:
           fi
           exit "$EXIT_CODE"
         else
-          node "$ACTION_PATH/bin/ax.mjs" --root "$INPUT_ROOT" check --format markdown
+          node "$ACTION_PATH/bin/ax.mjs" "${CHECK_ARGS[@]}" --format markdown
         fi
     - name: Run optional eval
       if: ${{ !cancelled() && inputs.eval-file != '' }}

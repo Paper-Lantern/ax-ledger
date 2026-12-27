@@ -576,3 +576,131 @@ export function applySupersedeGraph(decisions) {
 
   return { decisions, dangling, cycles };
 }
+
+const HISTORICAL_PREFIX_RE = /(?:\b(?:supersedes?|replaces?|replaced|deprecated|obsoletes?|obsoleted|migrating\s+from|migrated\s+from|formerly|previously|instead\s+of|overturns?|abolishes?|retires?|retired|archived|legacy)\b|뒤집음|대체|폐지|폐기|이전|보류|기존)/i;
+const DECISION_RANGE_RE = /\b((?:ADR|RFC|DEC|DR|DESIGN|PROP)[-_]?\d+|[dg]\d+|D-\d+)\s*(?:\.\.|~|–|—)\s*((?:ADR|RFC|DEC|DR|DESIGN|PROP)[-_]?\d+|[dg]\d+|D-\d+)\b/gi;
+const INACTIVE_DOC_STATUS_RE = /\b(?:archive|archived|deprecated|obsolete|retired|abolished|rejected|superseded|replaced)\b|보관|폐지|폐기|대체됨/i;
+
+function stripFencedBlocks(text) {
+  const lines = String(text ?? "").split(/\r?\n/);
+  const out = [];
+  let fenceChar = null;
+  let fenceLen = 0;
+  for (const line of lines) {
+    const fm = line.match(FENCE_OPEN_RE);
+    if (fm) {
+      const marker = fm[1];
+      if (!fenceChar) {
+        fenceChar = marker[0];
+        fenceLen = marker.length;
+      } else if (marker[0] === fenceChar && marker.length >= fenceLen && line.trim() === marker) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+      continue;
+    }
+    if (!fenceChar) out.push(line);
+  }
+  return out.join("\n");
+}
+
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function isFullyRetiredDecision(d) {
+  if (!d || d.supersedeMode === "partial") return false;
+  return Boolean(
+    (d.supersededBy?.length && (d.supersedeMode === "full" || !d.supersedeMode))
+    || d.statusCanonical === "deprecated"
+    || d.statusCanonical === "superseded",
+  );
+}
+
+function isInactiveDocFrontMatter(meta = {}) {
+  const st = Array.isArray(meta.status) ? meta.status.join(" ") : String(meta.status ?? "");
+  if (INACTIVE_DOC_STATUS_RE.test(st)) return true;
+  if (extractIds(meta["replaced-by"] ?? meta.replaced_by ?? "").length) return true;
+  if (extractIds(meta["superseded-by"] ?? meta.superseded_by ?? "").length) return true;
+  if (extractMdLinks(meta["replaced-by"] ?? meta.replaced_by ?? "").length) return true;
+  if (extractMdLinks(meta["superseded-by"] ?? meta.superseded_by ?? "").length) return true;
+  return false;
+}
+
+/**
+ * Scan the header zone (frontmatter metadata + leading body) of an active Markdown doc
+ * for references to fully retired decisions. Returns deduped matches with replacement pointers.
+ */
+export function findStaleDecisionRefs(rawText, retiredDecisions, { maxChars = 2200, relPath = null } = {}) {
+  if (!rawText || !retiredDecisions) return [];
+  const { meta, body } = parseFrontMatter(rawText);
+  if (isInactiveDocFrontMatter(meta)) return [];
+
+  const list = retiredDecisions instanceof Map ? [...retiredDecisions.values()] : [...retiredDecisions];
+  const retired = list.filter(isFullyRetiredDecision);
+  if (!retired.length) return [];
+
+  const normRel = relPath ? String(relPath).replace(/\\/g, "/").replace(/^\.\//, "") : null;
+  const relBase = normRel ? path.posix.basename(normRel).toLowerCase() : null;
+
+  const fmParts = [];
+  for (const [k, v] of Object.entries(meta)) {
+    if (["status", "replaced_by", "replaced-by", "superseded_by", "superseded-by"].includes(k)) continue;
+    fmParts.push(Array.isArray(v) ? v.join(" ") : String(v ?? ""));
+  }
+  const cleanBody = stripFencedBlocks(stripHtmlComments(body)).slice(0, Math.max(0, maxChars));
+  const scanZone = [fmParts.join("\n"), cleanBody].filter(Boolean).join("\n");
+  if (!scanZone) return [];
+
+  const out = [];
+  const seen = new Set();
+  for (const d of retired) {
+    const id = String(d.id ?? "").trim();
+    if (!id) continue;
+    const upper = id.toUpperCase();
+    if (seen.has(upper)) continue;
+
+    if (normRel && d.file && String(d.file).replace(/\\/g, "/").replace(/^\.\//, "") === normRel) continue;
+    const replFiles = (d.replacedByFiles ?? []).map((f) => String(f).replace(/\\/g, "/").replace(/^\.\//, ""));
+    if (normRel && replFiles.some((f) => f === normRel || (!f.includes("/") && f.toLowerCase() === relBase))) continue;
+
+    const re = new RegExp(`(?<![A-Za-z0-9_-])${escapeRegExp(id)}(?![A-Za-z0-9_-])`, "gi");
+    let match;
+    let flagged = false;
+    while ((match = re.exec(scanZone)) !== null) {
+      const lineStart = scanZone.lastIndexOf("\n", Math.max(0, match.index - 1)) + 1;
+      const linePrefix = scanZone.slice(Math.max(lineStart, match.index - 64), match.index);
+      const clausePrefix = linePrefix.split(/[.。!?]\s+/).pop() ?? linePrefix;
+      if (HISTORICAL_PREFIX_RE.test(clausePrefix)) continue;
+      flagged = true;
+      break;
+    }
+    if (flagged) {
+      seen.add(upper);
+      const replacements = [...new Set([...(d.supersededBy ?? []).map(String), ...replFiles])];
+      out.push({ id, status: d.statusCanonical ?? "superseded", replacements });
+    }
+  }
+  return out;
+}
+
+/**
+ * Detect unexpanded decision ID ranges (e.g., "ADR-001..ADR-005", "g20~g25").
+ */
+export function findDecisionRanges(text) {
+  const src = String(text ?? "");
+  if (!src) return [];
+  const seen = new Set();
+  const out = [];
+  DECISION_RANGE_RE.lastIndex = 0;
+  let m;
+  while ((m = DECISION_RANGE_RE.exec(src)) !== null) {
+    const raw = m[0];
+    if (!seen.has(raw)) {
+      seen.add(raw);
+      out.push(raw);
+    }
+  }
+  return out;
+}
+

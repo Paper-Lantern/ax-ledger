@@ -194,4 +194,34 @@ test("Round 7 MCP regressions: explicit with_peers=false, split non-standard hea
   }
 });
 
+test("v0.2.0 MCP: ax_check changed_base, ax_search stale-doc warning, ax_lookup fallback hint", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ax-v020-mcp-"));
+  try {
+    fs.mkdirSync(path.join(tmp, "docs", "adr"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "docs", "adr", "ADR-0001.md"), "---\nid: ADR-0001\nstatus: Superseded by ADR-0002\n---\n# ADR-0001: Old\n");
+    fs.writeFileSync(path.join(tmp, "docs", "adr", "ADR-0002.md"), "---\nid: ADR-0002\nstatus: Accepted\n---\n# ADR-0002: New\nSupersedes ADR-0001.\n");
+    fs.writeFileSync(path.join(tmp, "docs", "handbook.md"), "---\nstatus: living\n---\n# Token Handbook\n\nFollows ADR-0001 for token minting.\n");
+    fs.writeFileSync(path.join(tmp, "ax.json"), JSON.stringify({
+      name: "v020-mcp",
+      adr_dirs: ["docs/adr"],
+      search_sources: [{ kind: "doc", dir: "docs" }],
+    }));
+
+    const s = handleMcpMessage(tmp, { jsonrpc: "2.0", id: 40, method: "tools/call", params: { name: "ax_search", arguments: { query: "token minting" } } });
+    assert.match(s.result.content[0].text, /⚠ cites retired decision ADR-0001/);
+
+    const l = handleMcpMessage(tmp, { jsonrpc: "2.0", id: 41, method: "tools/call", params: { name: "ax_lookup", arguments: { term: "token minting" } } });
+    assert.match(l.result.content[0].text, /Hint: if "token minting" is a recurring term/);
+
+    const badChk = handleMcpMessage(tmp, { jsonrpc: "2.0", id: 42, method: "tools/call", params: { name: "ax_check", arguments: { changed_base: "--bad" } } });
+    assert.equal(badChk.result.isError, true);
+    assert.match(badChk.result.content[0].text, /INVALID_CHANGED_BASE/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+
 

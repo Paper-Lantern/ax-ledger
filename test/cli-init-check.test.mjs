@@ -261,4 +261,41 @@ test("Round 7 CLI regressions: lookup peer opt-in, --with-peers --json, multi-ho
   }
 });
 
+test("v0.2.0 CLI: search/brief surface stale-doc warnings, lookup fallback prints hint, check --changed rejects unsafe ref", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ax-v020-cli-"));
+  try {
+    fs.mkdirSync(path.join(tmp, "docs", "adr"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "docs", "adr", "ADR-0001.md"), "---\nid: ADR-0001\nstatus: Superseded by ADR-0002\n---\n# ADR-0001: Old Auth\n");
+    fs.writeFileSync(path.join(tmp, "docs", "adr", "ADR-0002.md"), "---\nid: ADR-0002\nstatus: Accepted\n---\n# ADR-0002: New Auth\nSupersedes ADR-0001.\n");
+    fs.writeFileSync(path.join(tmp, "docs", "guide.md"), "---\ntitle: Legacy Auth Handbook\nstatus: living\n---\n# Legacy Auth Handbook\n\nImplements ADR-0001 token minting flows.\n");
+    fs.writeFileSync(path.join(tmp, "ax.json"), JSON.stringify({
+      name: "v020-cli",
+      adr_dirs: ["docs/adr"],
+      search_sources: [{ kind: "doc", dir: "docs" }],
+    }));
+
+    const s = run(tmp, ["search", "token minting flows"]);
+    assert.equal(s.status, 0, s.stderr);
+    assert.match(s.stdout, /⚠ cites retired decision ADR-0001/);
+
+    const b = run(tmp, ["brief", "token minting flows"]);
+    assert.equal(b.status, 0, b.stderr);
+    assert.match(b.stdout, /Doc "docs\/guide\.md" cites retired decision ADR-0001/);
+
+    const l = run(tmp, ["lookup", "token minting flows"]);
+    assert.equal(l.status, 0, l.stderr);
+    assert.match(l.stdout, /Hint: if "token minting flows" is a recurring term/);
+
+    const lj = JSON.parse(run(tmp, ["lookup", "token minting flows", "--json"]).stdout);
+    assert.match(lj.hint ?? "", /aliases\/aka/);
+
+    const bad = run(tmp, ["check", "--changed", "--evil"]);
+    assert.equal(bad.status, 1);
+    assert.match(bad.stdout, /INVALID_CHANGED_BASE/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+
 

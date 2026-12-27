@@ -37,7 +37,7 @@ Commands (English / Korean aliases):
       Show the concept, decision/ADR, deprecation, and external_refs graph.
   map | 지도 [--out <file>] [--with-eval]
       Generate a self-contained, zero-CDN interactive HTML map.
-  check | 점검 [--format text|json|markdown|sarif] [--json]
+  check | 점검 [--changed <ref>] [--format text|json|markdown|sarif] [--json]
       Validate schema, path containment, anti-resurrection rules, ADR chains, peers, and coverage.
   eval | 시험 [--file <search_evals.json>] [--baseline <base.json>] [--fail-on-regression] [--json]
       Score ax side-by-side against a raw-doc word-boundary grep baseline (R@1, R@3, R@5, MRR, Traps).
@@ -80,6 +80,8 @@ const KNOWN_FLAGS = Object.assign(Object.create(null), {
   "--force": "flag",
   "--with-eval": "flag",
   "--fail-on-regression": "flag",
+  "--changed": "value",
+  "--diff": "value",
   "--kind": "value",
   "--limit": "int",
   "--budget": "int",
@@ -306,7 +308,8 @@ if (cmd === "mcp") {
   const res = initRepo(root, { name: opts["--name"], meaning: opts["--meaning"], hub: opts["--hub"] ?? null, force: Boolean(opts["--force"]) });
   console.log(asJson ? JSON.stringify(res, null, 2) : res.message);
 } else if (cmd === "check") {
-  const res = checkRepo(root);
+  const changedBase = opts["--changed"] ?? opts["--diff"] ?? null;
+  const res = checkRepo(root, { changedBase });
   const fmt = asJson ? "json" : (opts["--format"] || "text");
   if (fmt === "json") console.log(JSON.stringify(res, null, 2));
   else if (fmt === "markdown") console.log(formatCheckMarkdown(res));
@@ -477,7 +480,11 @@ if (cmd === "mcp") {
         const src = shouldPeers ? `[${r.source}] ` : "";
         const warn = statusBadge(it);
         const snippet = String(it.text ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
-        console.log(`${i + 1}. ${src}[${it.kind}] ${it.title}${warn} (score=${r.score}, ${r.weak ? "weak" : `matched: ${(r.matched ?? []).join(", ") || "name"}`}, ${loc})\n   ${snippet}${snippet.length >= 200 ? "…" : ""}`);
+        const staleLines = (it.staleDecisionRefs ?? []).map((ref) => {
+          const repl = ref.replacements?.length ? ` (→ ${ref.replacements.join(", ")})` : "";
+          return `\n   ⚠ cites retired decision ${ref.id}${repl} — may need archive/replaced_by`;
+        }).join("");
+        console.log(`${i + 1}. ${src}[${it.kind}] ${it.title}${warn} (score=${r.score}, ${r.weak ? "weak" : `matched: ${(r.matched ?? []).join(", ") || "name"}`}, ${loc})\n   ${snippet}${snippet.length >= 200 ? "…" : ""}${staleLines}`);
       });
       if (allWarnings.length) console.log(`(${allWarnings.length} deprecated/superseded match${allWarnings.length > 1 ? "es" : ""} hidden — pass --include-superseded to show)`);
       if (manifest.peers?.length && !shouldPeers) {
@@ -537,9 +544,13 @@ if (cmd === "mcp") {
       results = mergeWithPeers(manifest.name, own, runs, { limit: 5 });
       usedPeers = true;
     }
-    if (!results.length || results.every((r) => r.weak)) logMiss(root, { q: term, tool: "ax lookup", kind: results.length ? "weak" : "none" });
+    const allWeak = !results.length || results.every((r) => r.weak);
+    if (allWeak) logMiss(root, { q: term, tool: "ax lookup", kind: results.length ? "weak" : "none" });
+    const hint = !allWeak
+      ? `Hint: if "${term}" is a recurring term, add it to aliases/aka (see skills/ax-ledger-care/SKILL.md).`
+      : null;
     if (asJson) {
-      console.log(JSON.stringify({ match: "none", warnings: allWarnings, fallback: results }, null, 2));
+      console.log(JSON.stringify({ match: "none", warnings: allWarnings, fallback: results, ...(hint ? { hint } : {}) }, null, 2));
     } else if (!results.length) {
       for (const w of allWarnings) console.log(`⚠ ${w.text}`);
       console.log(`No concept card or decision matching "${term}".`);
@@ -554,6 +565,7 @@ if (cmd === "mcp") {
         const it = r.item ?? {};
         console.log(`${i + 1}. [${r.source}] [${it.kind}] ${it.title} (${it.line ? `${r.openPath}:${it.line}` : r.openPath})`);
       });
+      if (hint) console.log(hint);
       if (!withPeers && ownWeak && manifest.peers?.length) {
         console.log(`Peers available: ${manifest.peers.map((p) => p.name).join(" · ")} — pass --with-peers to include`);
       }

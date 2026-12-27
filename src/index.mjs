@@ -1,7 +1,7 @@
 // Public programmatic exports for ax-ledger (zero runtime dependencies).
 export { KO_SUFFIX_RE, tokenize, ngrams, normName, isFiller, isSingleAscii } from "./core/tokenize.mjs";
 export { buildSynonymMap, expandQueryWithMap, scoreItems, mergeForwarded, findSuppressedAndForward, suggestRetry, fuseRrf, fuseConvex } from "./core/search.mjs";
-export { estimateTokens, asList, parseFrontMatter, parseMarkdownSections, parseAdrFile, parseDecisionTable, applySupersedeGraph } from "./core/markdown.mjs";
+export { estimateTokens, asList, parseFrontMatter, parseMarkdownSections, parseAdrFile, parseDecisionTable, applySupersedeGraph, findStaleDecisionRefs, findDecisionRanges } from "./core/markdown.mjs";
 export {
   DEFAULT_PATH_FIELDS,
   DEFAULT_EDGE_FIELDS,

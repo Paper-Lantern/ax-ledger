@@ -4,6 +4,16 @@ All notable changes to `ax-ledger` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-27
+
+### Added
+
+- **Ambient stale-decision reference detection (`findStaleDecisionRefs` / `findDecisionRanges`):** scans the header zone of active non-ADR, non-decision-table Markdown docs for citations to fully retired decisions (skipping supersession phrasing, active replacement files, archived docs, and partial supersessions), bumping `INDEX_VERSION` to `6`.
+- **Diff-scoped ledger checks (`ax check --changed <ref>` / `--diff <ref>`, MCP `changed_base`, Action `changed-base`):** scopes findings to changed files plus downstream active docs/cards impacted by modified or superseded decisions, validating `changedBase` against git option injection.
+- **Non-blocking drift warnings in `ax check`:** emits `STALE_DOC_CITES_RETIRED_DECISION` and `UNLINKED_DECISION_RANGE` warnings (`ok: true`).
+- **Inline pull-time hints:** `ax search`, `ax brief`, and MCP equivalents surface stale-decision warnings directly alongside matching docs; `ax lookup` / `ax_lookup` fallback prints a 1-line non-coercive alias hint on strong matches.
+- **On-demand maintenance skill (`skills/ax-ledger-care/SKILL.md`):** guides agents through separating tool bugs from repo hygiene, scoping drift with `--changed`, archiving retired docs, expanding decision ranges, and promoting recurring misses into aliases/aka.
+
 ## [0.1.1] - 2026-12-27
 
 ### Security

@@ -83,7 +83,12 @@ export const MCP_TOOLS = [
     name: "ax_check",
     description: "Run integrity, path containment, anti-resurrection, ADR supersede chain, peer, and coverage checks.",
     annotations: READ_ONLY_ANNOTATIONS,
-    inputSchema: { type: "object", properties: {} },
+    inputSchema: {
+      type: "object",
+      properties: {
+        changed_base: { type: "string", description: "Optional git base ref to scope findings to changed files and impacted decisions/cards" },
+      },
+    },
   },
 ];
 
@@ -189,7 +194,9 @@ function callTool(root, name, args = {}) {
   }
 
   if (name === "ax_check") {
-    const res = checkRepo(absRoot);
+    const baseArg = optionalString(args, "changed_base", null);
+    if (baseArg.error) return { invalidParams: baseArg.error };
+    const res = checkRepo(absRoot, { changedBase: baseArg.value });
     return { text: formatCheckText(res), isError: !res.ok };
   }
 
@@ -247,6 +254,9 @@ function callTool(root, name, args = {}) {
         const it = r.item ?? {};
         fallbackOut.push(`${i + 1}. [${r.source}] [${it.kind}] ${it.title} (${it.line ? `${r.openPath}:${it.line}` : r.openPath})`);
       });
+      if (results.some((r) => !r.weak)) {
+        fallbackOut.push(`Hint: if "${term}" is a recurring term, add it to aliases/aka (see skills/ax-ledger-care/SKILL.md).`);
+      }
     }
     return { text: fallbackOut.join("\n"), isError: false };
   }
@@ -296,7 +306,11 @@ function callTool(root, name, args = {}) {
           : "";
       const weakTag = r.weak ? " [weak]" : "";
       const snippet = String(it.text ?? "").replace(/\s+/g, " ").trim().slice(0, 140);
-      lines.push(`${i + 1}. [${r.source}] [${it.kind}] ${it.title}${warn}${weakTag} (score=${r.score}, ${loc})${snippet ? `\n   ${snippet}${snippet.length >= 140 ? "…" : ""}` : ""}`);
+      const staleLines = (it.staleDecisionRefs ?? []).map((ref) => {
+        const repl = ref.replacements?.length ? ` (→ ${ref.replacements.join(", ")})` : "";
+        return `\n   ⚠ cites retired decision ${ref.id}${repl} — may need archive/replaced_by`;
+      }).join("");
+      lines.push(`${i + 1}. [${r.source}] [${it.kind}] ${it.title}${warn}${weakTag} (score=${r.score}, ${loc})${snippet ? `\n   ${snippet}${snippet.length >= 140 ? "…" : ""}` : ""}${staleLines}`);
     });
     return { text: lines.length ? lines.join("\n") : `No matches for "${query}".`, isError: false };
   }
