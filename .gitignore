@@ -1,0 +1,6 @@
+node_modules/
+.ax-cache/
+.DS_Store
+*.tmp
+coverage/
+ax-map*.html

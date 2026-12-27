@@ -1,0 +1,31 @@
+{
+  "name": "platform-hub",
+  "meaning": "Cross-service API contracts, identity decisions, and transactional event delivery.",
+  "concepts_dir": "ontology/concepts",
+  "required_fields": ["id", "name", "meaning"],
+  "path_fields": ["where"],
+  "edge_fields": ["related", "part_of", "guards"],
+  "require_path": true,
+  "search_sources": [
+    { "kind": "doc", "paths": ["AGENTS.md"], "authority": 1.15 },
+    { "kind": "doc", "dir": "docs", "recursive": true, "authority": 1.15 }
+  ],
+  "adr_dirs": ["docs/decisions"],
+  "outside_search": [
+    { "dir": "ontology", "why": "Concept cards are indexed directly as concept items" }
+  ],
+  "peers": [
+    {
+      "name": "core-engine",
+      "path": "../core-engine",
+      "hint": "../core-engine for throttling & idempotency"
+    },
+    {
+      "name": "web-app",
+      "path": "../web-app",
+      "kinds": ["concept", "doc"],
+      "note": "Private draft notes are excluded by peer kinds filter"
+    }
+  ],
+  "search_eval": "ontology/search_evals.json"
+}

@@ -1,0 +1,20 @@
+{
+  "name": "ax-ledger",
+  "meaning": "Git-native, zero-dependency concept and decision ledger for AI coding agents.",
+  "concepts_dir": "ontology/concepts",
+  "required_fields": ["id", "name", "meaning", "where"],
+  "path_fields": ["where"],
+  "edge_fields": ["related", "part_of", "guards"],
+  "require_path": true,
+  "search_sources": [
+    { "kind": "doc", "paths": ["README.md", "README.ko.md", "AGENTS.md", "CLAUDE.md"], "authority": 1.25 },
+    { "kind": "doc", "dir": "docs", "recursive": true, "authority": 1.15 },
+    { "kind": "doc", "dir": "skills", "recursive": true, "authority": 1.05 }
+  ],
+  "outside_search": [
+    { "dir": "ontology", "why": "Concept cards are indexed directly as concept items" },
+    { "dir": "eval", "why": "Benchmark scripts and generated results" }
+  ],
+  "peers": [],
+  "search_eval": "ontology/search_evals.json"
+}

@@ -1,0 +1,41 @@
+[
+  {
+    "id": "rate-limiter",
+    "name": "Token Bucket Rate Limiter",
+    "aka": ["tokenBucketLimiter", "throttling", "속도 제한", "요청 제한"],
+    "search": ["429", "Retry-After", "burst limit", "per-tenant quota", "traffic spike", "fixed window"],
+    "kind": "engine",
+    "status": "active",
+    "meaning": "Per-tenant token-bucket limiter allowing 120-request bursts and 40 req/s refill with Retry-After headers on HTTP 429.",
+    "where": ["docs/rate-limiter.md"],
+    "related": ["idempotency-keys"]
+  },
+  {
+    "id": "idempotency-keys",
+    "name": "Idempotency Keys",
+    "aka": ["idempotency_key", "replay protection", "멱등키", "중복 실행 방지"],
+    "search": ["duplicate delivery", "payload_sha256", "X-Idempotent-Replay", "409 Conflict", "deduplication", "double charge"],
+    "kind": "engine",
+    "status": "active",
+    "meaning": "Hashes (tenant_id, idempotency_key, payload_sha256) for 24h replay protection; pairs with transactional outbox at-least-once delivery.",
+    "where": ["docs/idempotency.md"],
+    "related": ["rate-limiter"],
+    "external_refs": [{ "peer": "platform-hub", "id": "event-outbox", "path": "docs/decisions/ADR-0005-event-outbox.md" }]
+  },
+  {
+    "id": "legacy-poller",
+    "name": "Legacy Polling Worker",
+    "aka": ["legacyPoller", "busy-wait poller"],
+    "search": ["200ms polling", "table scan loop"],
+    "kind": "engine",
+    "status": {
+      "value": "deprecated",
+      "from": "platform-hub ADR-0005",
+      "replaced_by": [],
+      "instead": "Replaced by transactional event outbox dispatcher in platform-hub (ADR-0005)."
+    },
+    "meaning": "Retired 200 ms busy-wait polling worker retained solely for historical incident context.",
+    "where": ["docs/legacy-polling.md"],
+    "related": []
+  }
+]

@@ -1,0 +1,25 @@
+[
+  {
+    "id": "auth-refresh-ui",
+    "name": "Silent Refresh Flow",
+    "aka": ["silentRefresh", "401 refresh", "자동 토큰 갱신"],
+    "search": ["HttpOnly cookie", "in-flight promise", "localStorage", "session renewal"],
+    "kind": "frontend",
+    "status": "active",
+    "meaning": "Deduplicates concurrent 401 responses into a single /auth/refresh exchange while keeping access tokens in memory.",
+    "where": ["docs/auth-flow.md"],
+    "related": ["design-tokens"],
+    "external_refs": [{ "peer": "platform-hub", "id": "stateless-auth", "path": "docs/decisions/ADR-0004-stateless-jwt.md" }]
+  },
+  {
+    "id": "design-tokens",
+    "name": "Design Tokens",
+    "aka": ["color-surface", "theme variables", "디자인 토큰"],
+    "search": ["CSS custom properties", "dark mode palette", "hex colors"],
+    "kind": "frontend",
+    "status": "active",
+    "meaning": "Semantic CSS variables (--color-bg, --color-surface, --color-accent, --color-danger) supporting light and dark themes.",
+    "where": ["docs/design-tokens.md"],
+    "related": ["auth-refresh-ui"]
+  }
+]

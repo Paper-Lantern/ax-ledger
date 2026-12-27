@@ -1,0 +1,78 @@
+name: "ax-ledger check"
+description: "Validate Git-native concept ledgers, anti-resurrection rules, ADR supersede chains, and optional retrieval evals."
+branding:
+  icon: "book-open"
+  color: "green"
+
+inputs:
+  root:
+    description: "Repository root directory to scan"
+    required: false
+    default: "."
+  sarif-file:
+    description: "Optional output path for SARIF 2.1.0 report"
+    required: false
+    default: ""
+  eval-file:
+    description: "Optional eval JSON file to run"
+    required: false
+    default: ""
+  baseline:
+    description: "Optional baseline eval JSON for regression gating"
+    required: false
+    default: ""
+  fail-on-regression:
+    description: "Exit non-zero if eval regresses against baseline"
+    required: false
+    default: "false"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run ax-ledger check
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_ROOT: ${{ inputs.root }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+      run: |
+        set -euo pipefail
+        if [ -n "$INPUT_SARIF_FILE" ]; then
+          TMP_SARIF="$(mktemp)"
+          EXIT_CODE=0
+          node "$ACTION_PATH/bin/ax.mjs" --root "$INPUT_ROOT" check --format sarif > "$TMP_SARIF" || EXIT_CODE=$?
+          if [ -s "$TMP_SARIF" ] && node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$TMP_SARIF"; then
+            mkdir -p "$(dirname "$INPUT_SARIF_FILE")"
+            mv "$TMP_SARIF" "$INPUT_SARIF_FILE"
+          else
+            rm -f "$TMP_SARIF"
+          fi
+          exit "$EXIT_CODE"
+        else
+          node "$ACTION_PATH/bin/ax.mjs" --root "$INPUT_ROOT" check --format markdown
+        fi
+    - name: Run optional eval
+      if: ${{ !cancelled() && inputs.eval-file != '' }}
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_ROOT: ${{ inputs.root }}
+        INPUT_EVAL_FILE: ${{ inputs.eval-file }}
+        INPUT_BASELINE: ${{ inputs.baseline }}
+        INPUT_FAIL_ON_REGRESSION: ${{ inputs.fail-on-regression }}
+      run: |
+        set -euo pipefail
+        if [ ! -f "$INPUT_EVAL_FILE" ] && [ -f "$INPUT_ROOT/$INPUT_EVAL_FILE" ]; then
+          INPUT_EVAL_FILE="$INPUT_ROOT/$INPUT_EVAL_FILE"
+        fi
+        ARGS=(--root "$INPUT_ROOT" eval --file "$INPUT_EVAL_FILE")
+        if [ -n "$INPUT_BASELINE" ]; then
+          if [ ! -f "$INPUT_BASELINE" ] && [ -f "$INPUT_ROOT/$INPUT_BASELINE" ]; then
+            INPUT_BASELINE="$INPUT_ROOT/$INPUT_BASELINE"
+          fi
+          ARGS+=(--baseline "$INPUT_BASELINE")
+        fi
+        if [ "$INPUT_FAIL_ON_REGRESSION" = "true" ]; then
+          ARGS+=(--fail-on-regression)
+        fi
+        node "$ACTION_PATH/bin/ax.mjs" "${ARGS[@]}"

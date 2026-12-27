@@ -1,0 +1,66 @@
+{
+  "name": "ax-ledger",
+  "version": "0.1.0",
+  "description": "Git-native, zero-dependency concept & decision ledger for AI coding agents — pull-based context, anti-resurrection guardrails, multi-repo federation, and built-in evals vs grep.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Paper Lantern",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Paper-Lantern/ax-ledger.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Paper-Lantern/ax-ledger/issues"
+  },
+  "homepage": "https://github.com/Paper-Lantern/ax-ledger",
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "ai-agents",
+    "context-engineering",
+    "coding-agents",
+    "mcp",
+    "adr",
+    "ontology",
+    "bm25",
+    "rag",
+    "zero-dependencies"
+  ],
+  "bin": {
+    "ax-ledger": "./bin/ax.mjs",
+    "ax": "./bin/ax.mjs"
+  },
+  "exports": {
+    ".": "./src/index.mjs",
+    "./core/tokenize": "./src/core/tokenize.mjs",
+    "./core/search": "./src/core/search.mjs",
+    "./core/markdown": "./src/core/markdown.mjs",
+    "./core/eval": "./src/core/eval.mjs",
+    "./core/federation": "./src/core/federation.mjs",
+    "./core/manifest": "./src/core/manifest.mjs",
+    "./mcp": "./src/mcp/server.mjs",
+    "./map": "./src/map/render-html.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "skills/",
+    ".claude-plugin/",
+    "action.yml",
+    "README.md",
+    "README.ko.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "eval": "node eval/run.mjs",
+    "eval:scale": "node eval/scale-bench.mjs",
+    "check": "node bin/ax.mjs check",
+    "pack:check": "node scripts/verify-pack.mjs",
+    "prepublishOnly": "npm test && npm run check && npm run eval && npm run eval:scale"
+  }
+}

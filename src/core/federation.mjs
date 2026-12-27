@@ -1,0 +1,243 @@
+// In-process multi-repo federation without monorepo, central DB, or subprocess execution.
+// Supports 1-hop & 2-hop hub peers, owner-side + caller-side privacy filters applied before limit,
+// caller-relative verified openPath, concept deduplication, and bucketed RRF merging.
+// Zero dependencies (Node 18+ standard library only).
+import { existsSync, statSync } from "node:fs";
+import path from "node:path";
+import { loadCards, loadManifest, loadOrBuildIndex, realPathSafe, repoSynonymMap, toPosix } from "./manifest.mjs";
+import { findSuppressedAndForward, fuseRrf, mergeForwarded, scoreItems } from "./search.mjs";
+
+const BRIEF_KIND_ORDER = new Map([["concept", 0], ["decision", 1], ["adr", 2], ["doc", 3]]);
+
+export function peerRootOf(root, peer) {
+  const rel = peer?.search?.root ?? peer?.path ?? null;
+  return typeof rel === "string" && rel.trim() ? path.resolve(root, rel) : null;
+}
+
+export function expandPeersForHub(_root, manifestPeers = []) {
+  // Kept for API compatibility; 2-hop routing is now handled directly in-process via visited Set.
+  return manifestPeers ?? [];
+}
+
+function peerItemKey(r, fallbackSource = "") {
+  const rr = r.repoRoot ? realPathSafe(r.repoRoot) : (r.source ?? fallbackSource);
+  const rf = toPosix(r.relFile ?? r.item?.file ?? "");
+  const idKey = r.item?.kind === "concept" ? `concept:${r.item?.id ?? ""}` : (r.item?.uid ?? r.item?.id ?? "");
+  return `${rr}::${rf}::${idKey}`;
+}
+
+function peerBucketOf(r) {
+  if (r.weak) return 0;
+  if (r.exactConcept) return 3;
+  if (typeof r.coverage === "number" && r.coverage >= 0.999) return 2;
+  return 1;
+}
+
+export function resolvePeerOpenPath(callerRoot, ownerRoot, relFile) {
+  if (!relFile) return "";
+  const abs = path.resolve(ownerRoot, relFile);
+  return toPosix(path.relative(callerRoot, abs));
+}
+
+function isCardAllowedByPrivacy(cardKind, ownerManifest, excludeCards) {
+  const ownerExport = Array.isArray(ownerManifest.export_kinds) ? new Set(ownerManifest.export_kinds) : null;
+  const ownerPrivate = new Set(Array.isArray(ownerManifest.private_kinds) ? ownerManifest.private_kinds : ["private"]);
+  if (ownerPrivate.has("concept")) return false;
+  if (cardKind && ownerPrivate.has(cardKind)) return false;
+  if (excludeCards && cardKind && excludeCards.has(cardKind)) return false;
+  if (ownerExport && !ownerExport.has("concept") && !(cardKind && ownerExport.has(cardKind))) return false;
+  return true;
+}
+
+function filterPeerPool(items, ownerManifest, callerKindsAllow, callerExcludeCardKinds) {
+  const ownerExport = Array.isArray(ownerManifest.export_kinds) ? new Set(ownerManifest.export_kinds) : null;
+  const ownerPrivate = new Set(Array.isArray(ownerManifest.private_kinds) ? ownerManifest.private_kinds : ["private"]);
+  const callerAllow = Array.isArray(callerKindsAllow) ? new Set(callerKindsAllow) : null;
+  const excludeCards = Array.isArray(callerExcludeCardKinds) ? new Set(callerExcludeCardKinds) : null;
+  const out = [];
+  for (const it of items) {
+    const k = it.kind ?? "";
+    const ck = it.cardKind ?? "";
+    if (ownerPrivate.has(k)) continue;
+    if (ck && ownerPrivate.has(ck)) continue;
+    if (excludeCards && ck && excludeCards.has(ck)) continue;
+    if (ownerExport) {
+      if (k === "concept") {
+        if (!ownerExport.has("concept") && !(ck && ownerExport.has(ck))) continue;
+      } else if (!ownerExport.has(k)) {
+        continue;
+      }
+    }
+    if (callerAllow && !callerAllow.has(k)) continue;
+    if (it.propagatedFromCard && !isCardAllowedByPrivacy(it.propagatedFromCard.kind, ownerManifest, excludeCards)) {
+      const { statusCanonical: _sc, replacedBy: _rb, instead: _in, propagatedFromCard: _pf, ...clean } = it;
+      out.push(clean);
+    } else {
+      out.push(it);
+    }
+  }
+  return out;
+}
+
+function queryPeerInProcess(peerDir, peerConfig, query, { limit, kind = "all", includeSuperseded = false, absCaller, visited, depth = 0, maxDepth = 1 }) {
+  const realPeer = realPathSafe(peerDir);
+  if (visited.has(realPeer)) return [];
+  if (!existsSync(realPeer) || !statSync(realPeer).isDirectory()) {
+    return [{ name: peerConfig.name, results: [], warnings: [], why: `Repository not found (${peerConfig.search?.root ?? peerConfig.path})` }];
+  }
+  visited.add(realPeer);
+
+  const { manifest: ownerManifest } = loadManifest(realPeer);
+  const { cards: ownerCards } = loadCards(realPeer, ownerManifest);
+  const ownerItems = loadOrBuildIndex(realPeer, { manifest: ownerManifest, cards: ownerCards, writeCache: false });
+  const callerKinds = Array.isArray(peerConfig.search?.kinds)
+    ? peerConfig.search.kinds
+    : (Array.isArray(peerConfig.kinds) ? peerConfig.kinds : null);
+  const callerExcludeCards = Array.isArray(peerConfig.search?.exclude_kinds)
+    ? peerConfig.search.exclude_kinds
+    : null;
+
+  // Enforce BOTH owner-side privacy (export_kinds / private_kinds) and caller-side filters BEFORE limit and synonym map.
+  const allowedPool = filterPeerPool(ownerItems, ownerManifest, callerKinds, callerExcludeCards);
+  const allowedCardIds = new Set(allowedPool.filter((it) => it.kind === "concept" && it.id).map((it) => it.id));
+  const allowedCards = ownerCards.filter((c) => c.id && allowedCardIds.has(c.id));
+  const syn = repoSynonymMap(allowedCards);
+  const rawHits = scoreItems(allowedPool, query, { synonymMap: syn, kind, limit, includeSuperseded });
+  const { warnings: rawWarnings, forwarded } = includeSuperseded
+    ? { warnings: [], forwarded: [] }
+    : findSuppressedAndForward(allowedPool, query, { synonymMap: syn, limit: 3 });
+  const combined = mergeForwarded(rawHits, forwarded, { kind, limit });
+  const ownResults = combined.map((x) => {
+    const relFile = toPosix(x.item?.relFile ?? x.item?.file ?? "");
+    const openPath = resolvePeerOpenPath(absCaller, realPeer, relFile);
+    return { ...x, source: peerConfig.name, repoRoot: realPeer, relFile, openPath };
+  });
+  const warnings = rawWarnings.map((w) => ({ ...w, source: peerConfig.name, text: `[${peerConfig.name}] ${w.text}` }));
+
+  const out = [{
+    name: peerConfig.name,
+    results: ownResults,
+    warnings,
+    note: peerConfig.search?.note ?? peerConfig.note ?? ownerManifest.note ?? null,
+    why: ownResults.length ? null : "No matches",
+  }];
+
+  const isHub = Boolean(peerConfig.search?.hub ?? peerConfig.hub);
+  if (isHub && depth < maxDepth && Array.isArray(ownerManifest.peers)) {
+    for (const subPeer of ownerManifest.peers) {
+      const subDir = peerRootOf(realPeer, subPeer);
+      if (!subDir) continue;
+      if (visited.has(realPathSafe(subDir))) continue;
+      const subKinds = Array.isArray(subPeer.search?.kinds)
+        ? subPeer.search.kinds
+        : (Array.isArray(subPeer.kinds) ? subPeer.kinds : null);
+      let mergedKinds = null;
+      if (callerKinds && subKinds) {
+        const subSet = new Set(subKinds);
+        mergedKinds = callerKinds.filter((k) => subSet.has(k));
+        if (!mergedKinds.length) continue;
+      } else {
+        mergedKinds = callerKinds ?? subKinds;
+      }
+      const subExclude = Array.isArray(subPeer.search?.exclude_kinds) ? subPeer.search.exclude_kinds : [];
+      const mergedExclude = [...new Set([...(callerExcludeCards ?? []), ...subExclude])];
+      const effectiveSub = {
+        ...subPeer,
+        search: {
+          ...(subPeer.search ?? {}),
+          ...(mergedKinds !== null ? { kinds: mergedKinds } : {}),
+          ...(mergedExclude.length ? { exclude_kinds: mergedExclude } : {}),
+        },
+      };
+      out.push(...queryPeerInProcess(subDir, effectiveSub, query, { limit, kind, includeSuperseded, absCaller, visited, depth: depth + 1, maxDepth }));
+    }
+  }
+
+  return out;
+}
+
+export function searchPeers(root, peers, query, { limit = 10, kind = "all", includeSuperseded = false, callerRoot = root, maxDepth = 1 } = {}) {
+  const absCaller = realPathSafe(callerRoot);
+  const absRoot = realPathSafe(root);
+  const visited = new Set([absRoot]);
+  const out = [];
+
+  for (const p of peers ?? []) {
+    const peerDir = peerRootOf(absRoot, p);
+    if (!peerDir) continue;
+    // Never execute arbitrary repo-defined search.cmd/search.env — federation runs strictly in-process.
+    if (!existsSync(peerDir)) {
+      out.push({ name: p.name, results: [], warnings: [], why: `Repository not found (${p.search?.root ?? p.path})` });
+      continue;
+    }
+    const runs = queryPeerInProcess(peerDir, p, query, { limit, kind, includeSuperseded, absCaller, visited, maxDepth });
+    out.push(...runs);
+  }
+  return out;
+}
+
+export function mergeWithPeers(selfName, selfResults, peerRuns, { limit = 10 } = {}) {
+  const byList = new Map();
+  const pushTo = (listName, entry) => {
+    if (!byList.has(listName)) byList.set(listName, []);
+    byList.get(listName).push(entry);
+  };
+  for (const r of selfResults) {
+    const src = r.source ?? selfName;
+    pushTo(src, { key: peerItemKey(r, src), r: { ...r, source: src } });
+  }
+  for (const p of peerRuns ?? []) {
+    for (const r of p.results ?? []) {
+      const src = r.source ?? p.name;
+      pushTo(p.name, { key: peerItemKey(r, src), r: { ...r, source: src } });
+    }
+  }
+  const lists = [...byList.entries()].map(([name, items]) => ({ name, items }));
+  const maxBucket = new Map();
+  for (const l of lists) {
+    for (const it of l.items) {
+      const b = peerBucketOf(it.r);
+      if ((maxBucket.get(it.key) ?? -1) < b) maxBucket.set(it.key, b);
+    }
+  }
+  return fuseRrf(lists, { k: 60 })
+    .map((f, i) => ({ f, i, bucket: maxBucket.get(f.key) ?? peerBucketOf(f.item.r) }))
+    .sort((a, b) => (b.bucket - a.bucket)
+      || (b.f.score - a.f.score)
+      || ((b.f.item.r.matched?.length ?? 0) - (a.f.item.r.matched?.length ?? 0))
+      || ((b.f.item.r.score ?? 0) - (a.f.item.r.score ?? 0))
+      || (a.i - b.i))
+    .map(({ f }) => f.item.r)
+    .slice(0, limit);
+}
+
+export function selectBriefPeerHits(peerRuns, { limit = 4, excerptLen = 120 } = {}) {
+  const seen = new Set();
+  const cands = [];
+  for (const p of peerRuns ?? []) {
+    for (const r of p.results ?? []) {
+      if (r.weak) continue;
+      const src = r.source ?? p.name;
+      const key = peerItemKey(r, src);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      cands.push({ r, src });
+    }
+  }
+  cands.sort((a, b) => (peerBucketOf(b.r) - peerBucketOf(a.r))
+    || ((BRIEF_KIND_ORDER.get(a.r.item?.kind) ?? 9) - (BRIEF_KIND_ORDER.get(b.r.item?.kind) ?? 9))
+    || ((b.r.score ?? 0) - (a.r.score ?? 0)));
+  return cands.slice(0, limit).map(({ r, src }) => {
+    const it = r.item ?? {};
+    const baseLoc = r.openPath || it.file || "";
+    const openPath = it.line ? `${baseLoc}:${it.line}` : baseLoc;
+    const raw = String(it.text ?? "").replace(/\s+/g, " ").trim();
+    return {
+      source: src,
+      kind: it.kind ?? "",
+      title: it.title ?? "",
+      openPath,
+      excerpt: raw.length > excerptLen ? `${raw.slice(0, excerptLen)}…` : raw,
+    };
+  });
+}

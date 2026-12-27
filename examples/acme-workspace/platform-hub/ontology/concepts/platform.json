@@ -1,0 +1,69 @@
+[
+  {
+    "id": "stateless-auth",
+    "name": "Stateless JWT Auth",
+    "aka": ["jwt auth", "edge token", "무상태 인증", "토큰 인증"],
+    "search": ["access token", "refresh rotation", "EdDSA", "bloom filter", "login", "authentication", "bearer"],
+    "kind": "policy",
+    "status": "active",
+    "meaning": "Authenticates API requests with short-lived EdDSA JWT access tokens verified at the edge and rotating refresh cookies.",
+    "where": ["docs/decisions/ADR-0004-stateless-jwt.md", "docs/architecture.md"],
+    "related": ["event-outbox"],
+    "external_refs": [{ "peer": "web-app", "id": "auth-refresh-ui", "path": "docs/auth-flow.md" }]
+  },
+  {
+    "id": "legacy-session-cookies",
+    "name": "Session Cookie Store",
+    "aka": ["redis sessions", "sticky session", "sid cookie"],
+    "search": ["session cookie", "opaque cookie", "central redis"],
+    "kind": "policy",
+    "status": {
+      "value": "deprecated",
+      "from": "ADR-0004",
+      "replaced_by": ["stateless-auth"],
+      "instead": "Replaced by edge-verified signed JWTs (ADR-0004)."
+    },
+    "meaning": "Retired central Redis session hash design that coupled regional traffic to a single cluster.",
+    "where": ["docs/decisions/ADR-0001-session-cookies.md"],
+    "related": []
+  },
+  {
+    "id": "event-outbox",
+    "name": "Transactional Event Outbox",
+    "aka": ["outbox", "outbox_events", "이벤트 아웃박스", "웹훅 전달"],
+    "search": ["webhook delivery", "async callback", "HMAC signature", "at least once", "mutation events"],
+    "kind": "architecture",
+    "status": "active",
+    "meaning": "Persists outbound domain events in the same ACID transaction as state changes and dispatches them asynchronously with HMAC signatures.",
+    "where": ["docs/decisions/ADR-0005-event-outbox.md", "docs/architecture.md"],
+    "related": ["retry-policy", "stateless-auth"],
+    "external_refs": [{ "peer": "core-engine", "id": "idempotency-keys", "path": "docs/idempotency.md" }]
+  },
+  {
+    "id": "legacy-rest-webhooks",
+    "name": "Direct REST Webhooks",
+    "aka": ["sync webhooks", "inline webhook post"],
+    "search": ["direct post", "synchronous webhook"],
+    "kind": "architecture",
+    "status": {
+      "value": "deprecated",
+      "from": "ADR-0005",
+      "replaced_by": ["event-outbox"],
+      "instead": "Replaced by transactional event outbox (ADR-0005)."
+    },
+    "meaning": "Retired synchronous webhook POST inside request handlers that caused tail-latency stalls and dropped events.",
+    "where": ["docs/decisions/ADR-0002-rest-webhooks.md"],
+    "related": []
+  },
+  {
+    "id": "retry-policy",
+    "name": "Jittered Retry & DLQ",
+    "aka": ["backoff policy", "dlq_events", "재시도 정책"],
+    "search": ["exponential backoff", "full jitter", "dead letter queue", "5xx retry", "timeout retry"],
+    "kind": "policy",
+    "status": "active",
+    "meaning": "Retries transient 5xx and timeout failures with capped exponential backoff and full jitter up to 8 attempts before routing to dlq_events.",
+    "where": ["docs/retry-policy.md"],
+    "related": ["event-outbox"]
+  }
+]

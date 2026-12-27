@@ -1,0 +1,90 @@
+[
+  {
+    "id": "search-engine",
+    "name": "Hybrid Retrieval Engine",
+    "aka": ["BM25", "unidirectional synonyms", "search.mjs", "검색 엔진"],
+    "search": ["tokenize", "camelCase", "snake_case", "2-gram", "topic coverage", "RRF"],
+    "kind": "core",
+    "status": "active",
+    "meaning": "Zero-dependency BM25, identifier splitting, lightweight EN/KO stemming, Unicode 2-grams, unidirectional keyword->alias synonyms, and soft coverage weighting.",
+    "where": ["src/core/search.mjs", "src/core/tokenize.mjs"],
+    "related": ["anti-resurrection", "eval-lab", "federation"]
+  },
+  {
+    "id": "anti-resurrection",
+    "name": "Anti-Resurrection & ADR Lifecycle",
+    "aka": ["ADR supersede graph", "deprecation tombstones", "폐지 방지"],
+    "search": ["superseded_by", "replaced_by", "deprecated", "MADR", "Nygard", "cycle detection"],
+    "kind": "core",
+    "status": "active",
+    "meaning": "Parses MADR/Nygard ADR supersede links and frontmatter statuses, hides retired entries from normal search, and surfaces replacement warnings in lookup and brief.",
+    "where": ["src/core/markdown.mjs", "src/core/check.mjs"],
+    "related": ["search-engine", "briefing", "html-map"]
+  },
+  {
+    "id": "federation",
+    "name": "Multi-Repo Federation",
+    "aka": ["peers", "external_refs", "hub routing", "교차 검색"],
+    "search": ["openPath", "kinds filter", "privacy boundary", "bucketed RRF", "deduplication"],
+    "kind": "core",
+    "status": "active",
+    "meaning": "Federates queries across independent repositories (1-hop or 2-hop via hub) with per-peer kinds privacy allowlists, caller-relative openPath resolution, and concept deduplication.",
+    "where": ["src/core/federation.mjs"],
+    "related": ["search-engine", "ledger-schema", "briefing"]
+  },
+  {
+    "id": "briefing",
+    "name": "Token-Budgeted Pull Briefing",
+    "aka": ["ax brief", "pull context", "브리핑"],
+    "search": ["token budget", "1-hop neighbors", "warnings", "always-on tax"],
+    "kind": "core",
+    "status": "active",
+    "meaning": "Assembles a compact, budget-capped task briefing containing active deprecation warnings, concepts, decisions, 1-hop graph neighbors, and optional peer excerpts.",
+    "where": ["src/core/brief.mjs"],
+    "related": ["anti-resurrection", "federation", "mcp-server"]
+  },
+  {
+    "id": "eval-lab",
+    "name": "Built-In Eval Lab",
+    "aka": ["ax eval", "grep baseline", "regression gate", "찾기 시험"],
+    "search": ["R@1", "R@3", "MRR", "traps", "avoid", "baseline", "fail-on-regression"],
+    "kind": "core",
+    "status": "active",
+    "meaning": "Scores retrieval quality (R@1, R@3, R@5, MRR, anti-resurrection traps) side-by-side against a literal grep baseline with CI regression gating.",
+    "where": ["src/core/eval.mjs", "eval/run.mjs"],
+    "related": ["search-engine", "anti-resurrection", "html-map"]
+  },
+  {
+    "id": "ledger-schema",
+    "name": "Declarative Ledger Schema",
+    "aka": ["ax.json", "manifest", "concept cards"],
+    "search": ["zero-config", "required_fields", "outside_search", "cover_dirs", "SARIF"],
+    "kind": "core",
+    "status": "active",
+    "meaning": "Schema specification for ax.json manifests, concept cards, ADR discovery, zero-config fallback, and SARIF/Markdown integrity checks.",
+    "where": ["docs/schema.md", "src/core/manifest.mjs", "src/core/check.mjs"],
+    "related": ["federation", "anti-resurrection"]
+  },
+  {
+    "id": "html-map",
+    "name": "Interactive HTML Explorer",
+    "aka": ["ax map", "static graph", "HTML map"],
+    "search": ["SVG", "zero-CDN", "offline", "pan zoom", "export SVG", "token tax"],
+    "kind": "surface",
+    "status": "active",
+    "meaning": "Generates a single-file, zero-CDN interactive HTML explorer showing concepts, ADR chains, deprecation status, external refs, eval charts, and health diagnostics.",
+    "where": ["src/map/render-html.mjs", "src/core/graph.mjs"],
+    "related": ["anti-resurrection", "eval-lab"]
+  },
+  {
+    "id": "mcp-server",
+    "name": "Stdio MCP Server",
+    "aka": ["ax mcp", "JSON-RPC 2.0", "MCP"],
+    "search": ["ax_lookup", "ax_search", "ax_brief", "ax_graph", "ax_list", "ax_check", "stdio"],
+    "kind": "surface",
+    "status": "active",
+    "meaning": "Zero-dependency JSON-RPC 2.0 stdio MCP server exposing six read-only pull tools for Claude Code, Cursor, Codex, and other MCP hosts.",
+    "where": ["src/mcp/server.mjs", "bin/ax.mjs"],
+    "related": ["briefing", "search-engine", "federation"]
+  }
+]

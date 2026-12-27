@@ -1,0 +1,26 @@
+{
+  "name": "web-app",
+  "meaning": "Browser client, silent refresh auth UX, and design system tokens.",
+  "concepts_dir": "ontology/concepts",
+  "required_fields": ["id", "name", "meaning"],
+  "path_fields": ["where"],
+  "edge_fields": ["related", "part_of", "guards"],
+  "require_path": true,
+  "private_kinds": ["private"],
+  "search_sources": [
+    { "kind": "doc", "dir": "docs", "recursive": true, "authority": 1.15 },
+    { "kind": "private", "dir": "private-notes", "recursive": false, "authority": 1.0 }
+  ],
+  "outside_search": [
+    { "dir": "ontology", "why": "Concept cards are indexed directly as concept items" }
+  ],
+  "peers": [
+    {
+      "name": "platform-hub",
+      "path": "../platform-hub",
+      "hub": true,
+      "hint": "Hub repository connecting core-engine and web-app"
+    }
+  ],
+  "search_eval": "ontology/search_evals.json"
+}

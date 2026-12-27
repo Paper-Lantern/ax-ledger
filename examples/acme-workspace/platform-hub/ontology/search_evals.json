@@ -1,0 +1,23 @@
+{
+  "name": "platform-hub search eval",
+  "version": 1,
+  "cases": [
+    {
+      "id": "ph1",
+      "q": "how do we verify user identity at the edge",
+      "expect": ["ontology/concepts/platform.json#Stateless JWT Auth", "docs/decisions/ADR-0004-stateless-jwt.md"],
+      "avoid": ["docs/decisions/ADR-0001-session-cookies.md", "ontology/concepts/platform.json#Session Cookie Store"]
+    },
+    {
+      "id": "ph2",
+      "q": "prevent dropped webhook notifications during crashes",
+      "expect": ["ontology/concepts/platform.json#Transactional Event Outbox", "docs/decisions/ADR-0005-event-outbox.md"],
+      "avoid": ["docs/decisions/ADR-0002-rest-webhooks.md", "ontology/concepts/platform.json#Direct REST Webhooks"]
+    },
+    {
+      "id": "ph3",
+      "q": "dlq_events exponential backoff cap",
+      "expect": ["docs/retry-policy.md", "ontology/concepts/platform.json#Jittered Retry & DLQ"]
+    }
+  ]
+}

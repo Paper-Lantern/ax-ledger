@@ -1,0 +1,43 @@
+{
+  "name": "acme-workspace retrieval & anti-resurrection suite",
+  "version": 1,
+  "cases": [
+    { "id": "d01", "category": "direct", "repo": "platform-hub", "q": "Stateless JWT Auth", "expect": ["ontology/concepts/platform.json#Stateless JWT Auth", "docs/decisions/ADR-0004-stateless-jwt.md"] },
+    { "id": "d02", "category": "direct", "repo": "platform-hub", "q": "outbox_events", "expect": ["ontology/concepts/platform.json#Transactional Event Outbox", "docs/decisions/ADR-0005-event-outbox.md"] },
+    { "id": "d03", "category": "direct", "repo": "platform-hub", "q": "dlq_events", "expect": ["ontology/concepts/platform.json#Jittered Retry & DLQ", "docs/retry-policy.md"] },
+    { "id": "d04", "category": "direct", "repo": "core-engine", "q": "tokenBucketLimiter", "expect": ["ontology/concepts/engine.json#Token Bucket Rate Limiter", "docs/rate-limiter.md"] },
+    { "id": "d05", "category": "direct", "repo": "core-engine", "q": "idempotency_key", "expect": ["ontology/concepts/engine.json#Idempotency Keys", "docs/idempotency.md"] },
+    { "id": "d06", "category": "direct", "repo": "web-app", "q": "silentRefresh", "expect": ["ontology/concepts/frontend.json#Silent Refresh Flow", "docs/auth-flow.md"] },
+    { "id": "d07", "category": "direct", "repo": "web-app", "q": "--color-surface", "expect": ["ontology/concepts/frontend.json#Design Tokens", "docs/design-tokens.md"] },
+
+    { "id": "p01", "category": "paraphrase", "repo": "platform-hub", "q": "prevent dropped webhook notifications on restart", "expect": ["ontology/concepts/platform.json#Transactional Event Outbox", "docs/decisions/ADR-0005-event-outbox.md", "docs/architecture.md"], "avoid": ["docs/decisions/ADR-0002-rest-webhooks.md", "ontology/concepts/platform.json#Direct REST Webhooks"] },
+    { "id": "p02", "category": "paraphrase", "repo": "platform-hub", "q": "how do edge nodes verify user identity without Redis", "expect": ["ontology/concepts/platform.json#Stateless JWT Auth", "docs/decisions/ADR-0004-stateless-jwt.md"], "avoid": ["docs/decisions/ADR-0001-session-cookies.md", "ontology/concepts/platform.json#Session Cookie Store"] },
+    { "id": "p03", "category": "paraphrase", "repo": "platform-hub", "q": "stop retrying permanent 4xx errors", "expect": ["docs/retry-policy.md", "ontology/concepts/platform.json#Jittered Retry & DLQ"] },
+    { "id": "p04", "category": "paraphrase", "repo": "core-engine", "q": "stop double charge on duplicate delivery", "expect": ["ontology/concepts/engine.json#Idempotency Keys", "docs/idempotency.md"] },
+    { "id": "p05", "category": "paraphrase", "repo": "core-engine", "q": "throttle burst traffic per tenant quota", "expect": ["ontology/concepts/engine.json#Token Bucket Rate Limiter", "docs/rate-limiter.md"] },
+    { "id": "p06", "category": "paraphrase", "repo": "web-app", "q": "renew login silently across concurrent 401 calls", "expect": ["ontology/concepts/frontend.json#Silent Refresh Flow", "docs/auth-flow.md"] },
+
+    { "id": "t01", "category": "anti-resurrection", "repo": "platform-hub", "q": "authentication session cookies architecture", "expect": ["ontology/concepts/platform.json#Stateless JWT Auth", "docs/decisions/ADR-0004-stateless-jwt.md", "docs/architecture.md"], "avoid": ["docs/decisions/ADR-0001-session-cookies.md", "ontology/concepts/platform.json#Session Cookie Store"] },
+    { "id": "t02", "category": "anti-resurrection", "repo": "platform-hub", "q": "direct REST webhook delivery design", "expect": ["ontology/concepts/platform.json#Transactional Event Outbox", "docs/decisions/ADR-0005-event-outbox.md"], "avoid": ["docs/decisions/ADR-0002-rest-webhooks.md", "ontology/concepts/platform.json#Direct REST Webhooks"] },
+    { "id": "t03", "category": "anti-resurrection", "repo": "platform-hub", "q": "central redis sticky session store", "expect": ["docs/architecture.md", "docs/decisions/ADR-0004-stateless-jwt.md"], "avoid": ["docs/decisions/ADR-0001-session-cookies.md", "ontology/concepts/platform.json#Session Cookie Store"] },
+    { "id": "t04", "category": "anti-resurrection", "repo": "core-engine", "q": "outbound notification polling loop", "expect": ["docs/idempotency.md", "ontology/concepts/engine.json#Idempotency Keys"], "avoid": ["docs/legacy-polling.md", "ontology/concepts/engine.json#Legacy Polling Worker"] },
+    { "id": "t05", "category": "anti-resurrection", "repo": "platform-hub", "q": "synchronous webhook POST handler", "expect": ["docs/decisions/ADR-0005-event-outbox.md", "ontology/concepts/platform.json#Transactional Event Outbox"], "avoid": ["docs/decisions/ADR-0002-rest-webhooks.md", "ontology/concepts/platform.json#Direct REST Webhooks"] },
+
+    { "id": "a01", "category": "adr-chain", "repo": "platform-hub", "q": "ADR-0004 EdDSA signing revocation", "expect": ["docs/decisions/ADR-0004-stateless-jwt.md"], "avoid": ["docs/decisions/ADR-0001-session-cookies.md"] },
+    { "id": "a02", "category": "adr-chain", "repo": "platform-hub", "q": "ADR-0005 HMAC outbound events", "expect": ["docs/decisions/ADR-0005-event-outbox.md"], "avoid": ["docs/decisions/ADR-0002-rest-webhooks.md"] },
+    { "id": "a03", "category": "adr-chain", "repo": "platform-hub", "q": "current auth policy decision", "expect": ["docs/decisions/ADR-0004-stateless-jwt.md", "ontology/concepts/platform.json#Stateless JWT Auth"], "avoid": ["docs/decisions/ADR-0001-session-cookies.md"] },
+    { "id": "a04", "category": "adr-chain", "repo": "platform-hub", "q": "event delivery ADR", "expect": ["docs/decisions/ADR-0005-event-outbox.md", "ontology/concepts/platform.json#Transactional Event Outbox"], "avoid": ["docs/decisions/ADR-0002-rest-webhooks.md"] },
+
+    { "id": "m01", "category": "multilingual", "repo": "platform-hub", "q": "무상태 인증 방식", "expect": ["ontology/concepts/platform.json#Stateless JWT Auth", "docs/decisions/ADR-0004-stateless-jwt.md"] },
+    { "id": "m02", "category": "multilingual", "repo": "platform-hub", "q": "이벤트 아웃박스 웹훅 전달", "expect": ["ontology/concepts/platform.json#Transactional Event Outbox", "docs/decisions/ADR-0005-event-outbox.md"] },
+    { "id": "m03", "category": "multilingual", "repo": "platform-hub", "q": "재시도 정책", "expect": ["ontology/concepts/platform.json#Jittered Retry & DLQ", "docs/retry-policy.md"] },
+    { "id": "m04", "category": "multilingual", "repo": "core-engine", "q": "테넌트별 속도 제한", "expect": ["ontology/concepts/engine.json#Token Bucket Rate Limiter", "docs/rate-limiter.md"] },
+    { "id": "m05", "category": "multilingual", "repo": "core-engine", "q": "중복 실행 방지 멱등키", "expect": ["ontology/concepts/engine.json#Idempotency Keys", "docs/idempotency.md"] },
+    { "id": "m06", "category": "multilingual", "repo": "web-app", "q": "자동 토큰 갱신 흐름", "expect": ["ontology/concepts/frontend.json#Silent Refresh Flow", "docs/auth-flow.md"] },
+
+    { "id": "f01", "category": "federated", "repo": "web-app", "q": "tokenBucketLimiter 429 Retry-After", "expect": ["docs/rate-limiter.md", "ontology/concepts/engine.json#Token Bucket Rate Limiter"] },
+    { "id": "f02", "category": "federated", "repo": "web-app", "q": "idempotency_key replay protection", "expect": ["docs/idempotency.md", "ontology/concepts/engine.json#Idempotency Keys"] },
+    { "id": "f03", "category": "federated", "repo": "core-engine", "q": "exponential backoff dead letter queue", "expect": ["docs/retry-policy.md", "ontology/concepts/platform.json#Jittered Retry & DLQ"] },
+    { "id": "f04", "category": "federated", "repo": "core-engine", "q": "silentRefresh 401 cookies", "expect": ["docs/auth-flow.md", "ontology/concepts/frontend.json#Silent Refresh Flow"] }
+  ]
+}

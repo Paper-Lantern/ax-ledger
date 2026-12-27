@@ -1,0 +1,12 @@
+{
+  "name": "ax-ledger self eval",
+  "version": 1,
+  "cases": [
+    { "id": "ax01", "q": "unidirectional synonyms BM25", "expect": ["ontology/concepts/core.json#Hybrid Retrieval Engine", "docs/schema.md", "README.md"] },
+    { "id": "ax02", "q": "ADR supersede cycle detection", "expect": ["ontology/concepts/core.json#Anti-Resurrection & ADR Lifecycle", "docs/schema.md", "README.md"] },
+    { "id": "ax03", "q": "multi-repo openPath privacy kinds filter", "expect": ["ontology/concepts/core.json#Multi-Repo Federation", "docs/schema.md", "README.md"] },
+    { "id": "ax04", "q": "grep baseline regression gate MRR traps", "expect": ["ontology/concepts/core.json#Built-In Eval Lab", "README.md"] },
+    { "id": "ax05", "q": "zero-CDN interactive SVG HTML map", "expect": ["ontology/concepts/core.json#Interactive HTML Explorer", "README.md"] },
+    { "id": "ax06", "q": "JSON-RPC 2.0 stdio MCP tools", "expect": ["ontology/concepts/core.json#Stdio MCP Server", "README.md"] }
+  ]
+}
