@@ -5,6 +5,8 @@
 ![Node 18+ Zero Dependencies](https://img.shields.io/badge/node-18%2B%20·%20zero%20deps-246353)
 [![License: MIT](https://img.shields.io/badge/license-MIT-6b6a64)](LICENSE)
 
+**라이브 인터랙티브 지도:** [paper-lantern.github.io/ax-ledger](https://paper-lantern.github.io/ax-ledger/) · **공개 글:** [한국어](https://paper-lantern.github.io/posts/ax-ledger-zero-json-ko/) / [EN](https://paper-lantern.github.io/posts/ax-ledger-zero-json-decision-lifecycle/)
+
 `ax-ledger`(`ax`)는 Node.js 18+ 표준 모듈만으로 동작합니다. `ax.json` 없이 바로 시작하고, 별칭이나 교차 저장소 연결이 필요할 때만 개념 카드를 덧붙입니다.
 
 - **Zero-JSON 생애주기 · 부활 방지:** MADR/Nygard 다중 행 `## Status` 절과 YAML 머리말(`status: deprecated`, `replaced_by`, `aliases`, `keywords`)을 바로 읽습니다. 일반 검색에서 폐기된 문서를 가리고 대체 문서를 자동으로 함께 제시하며, 직접 조회와 브리핑에서 대체 경고를 표시합니다.
@@ -21,9 +23,21 @@
 `ax.json`이 없는 저장소에서도 임시 캐시를 저장소 밖(`$XDG_CACHE_HOME/ax-ledger-cache/` 또는 `0700` 권한의 `os.tmpdir()/ax-ledger-cache-<uid>/`)에 두어 작업 트리를 더럽히지 않습니다.
 
 ```bash
-npx ax-ledger --root <저장소 경로> 찾기 "인증"
-npx ax-ledger --root <저장소 경로> 브리핑 "웹훅 재시도"
-npx ax-ledger --root <저장소 경로> 지도 --out ax-map.html
+# GitHub Release 타르볼로 한 번 전역 설치 (npm 레지스트리 불필요 · allow-git=none 환경에서도 동작)
+npm i -g https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz
+
+ax-ledger --root <저장소 경로> 찾기 "인증"
+ax-ledger --root <저장소 경로> 브리핑 "웹훅 재시도"
+ax-ledger --root <저장소 경로> 지도 --out ax-map.html
+```
+
+설치 없이 한 번만 실행할 수도 있습니다.
+
+```bash
+npx --yes https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz --root <저장소 경로> 찾기 "인증"
+
+# npm에서 git fetch가 허용된 환경이라면 github: 지정자로도 실행 가능
+npx github:Paper-Lantern/ax-ledger#v0.1.0 --root <저장소 경로> 찾기 "인증"
 ```
 
 포함된 3개 저장소 연합 예제(`examples/acme-workspace`)에서 바로 확인할 수 있습니다.
@@ -96,9 +110,9 @@ node bin/ax.mjs --root examples/acme-workspace/platform-hub 점검
 | `ax-ledger misses` | `못찾은말` | 검색 실패 · 약한 일치 기록 확인 (zero-config에서는 쓰지 않음, `AX_MISS_LOG=off` 지원) |
 | `ax-ledger mcp` | — | 무의존성 JSON-RPC 2.0 stdio MCP 서버 실행 |
 
-## 실행 별칭 (npm 배포 기준)
+## 실행 별칭
 
-npm에는 별도의 `ax` 패키지가 이미 있어 충돌을 피하도록 `ax-ledger`(충돌 없는 기본 `npx ax-ledger`)와 `ax`(로컬용 짧은 별칭) 두 가지 실행 이름을 제공합니다.
+npm에는 별도의 `ax` 패키지가 이미 있어 충돌을 피하도록 `ax-ledger`(충돌 없는 기본 이름)와 `ax`(로컬용 짧은 별칭) 두 가지 실행 이름을 제공합니다. 현재는 GitHub Release 타르볼과 `github:Paper-Lantern/ax-ledger#v0.1.0`으로 배포하며, npmjs.com 배포가 열리면 `npx ax-ledger`도 함께 지원할 예정입니다.
 
 ## 문서
 

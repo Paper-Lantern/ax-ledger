@@ -5,6 +5,8 @@
 ![Node 18+ Zero Dependencies](https://img.shields.io/badge/node-18%2B%20·%20zero%20deps-246353)
 [![License: MIT](https://img.shields.io/badge/license-MIT-6b6a64)](LICENSE)
 
+**Live interactive map:** [paper-lantern.github.io/ax-ledger](https://paper-lantern.github.io/ax-ledger/) · **Launch write-up:** [EN](https://paper-lantern.github.io/posts/ax-ledger-zero-json-decision-lifecycle/) / [KO](https://paper-lantern.github.io/posts/ax-ledger-zero-json-ko/)
+
 `ax-ledger` (`ax`) is a zero-dependency Node.js 18+ context ledger for AI coding agents. It works on existing Markdown docs and MADR/Nygard ADRs immediately — **zero JSON concept cards required** — and lets you layer optional concept cards and cross-repo links when you need them:
 
 - **Zero-JSON decision lifecycle & anti-resurrection:** parses MADR/Nygard multi-line `## Status` sections and YAML frontmatter (`status: deprecated`, `replaced_by`, `aliases`, `keywords`) straight from Markdown. Normal `search` hides retired designs and auto-forwards active replacements; direct `lookup` and `brief` surface tombstone warnings.
@@ -21,9 +23,21 @@
 Works on any repository immediately — no `ax.json` required, and stores its disposable cache outside the repo under `$XDG_CACHE_HOME/ax-ledger-cache/` (or `os.tmpdir()/ax-ledger-cache-<uid>/` with `0700` permissions):
 
 ```bash
-npx ax-ledger --root /path/to/repo search "authentication"
-npx ax-ledger --root /path/to/repo brief "webhook retries"
-npx ax-ledger --root /path/to/repo map --out ax-map.html
+# Install once globally from the GitHub Release tarball (no npm registry required; works when allow-git=none)
+npm i -g https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz
+
+ax-ledger --root /path/to/repo search "authentication"
+ax-ledger --root /path/to/repo brief "webhook retries"
+ax-ledger --root /path/to/repo map --out ax-map.html
+```
+
+Or run one-shot without installing globally:
+
+```bash
+npx --yes https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz --root /path/to/repo search "authentication"
+
+# Or via Git specifier when git fetching is enabled in npm
+npx github:Paper-Lantern/ax-ledger#v0.1.0 --root /path/to/repo search "authentication"
 ```
 
 Or run from a local checkout on the included 3-repo federated showcase:
@@ -37,7 +51,7 @@ node bin/ax.mjs --root examples/acme-workspace/platform-hub check
 To initialize an optional ledger (prints a Decision Lifecycle Audit without resurrecting retired ADRs into active cards):
 
 ```bash
-npx ax-ledger --root /path/to/repo init
+ax-ledger --root /path/to/repo init
 ```
 
 ---
@@ -128,7 +142,7 @@ Re-run: `npm run eval:scale`. Full breakdown & actual R@1 misses: [`eval/SCALE_R
 
 ## CLI Bin Aliases
 
-Because an unrelated website-auditing package owns the bare `ax` binary on npm, `package.json` exposes `ax-ledger` (primary unambiguous `npx ax-ledger`) and `ax` (short local alias).
+Because an unrelated website-auditing package owns the bare `ax` binary on npm, `package.json` exposes `ax-ledger` (primary unambiguous name) and `ax` (short local alias). Releases are currently distributed via GitHub Release tarballs and `github:Paper-Lantern/ax-ledger#v0.1.0`; `npx ax-ledger` via npmjs.com will follow once npm registry publishing is enabled.
 
 ## MCP Server (Claude Code / Cursor / Codex)
 

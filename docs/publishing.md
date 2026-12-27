@@ -18,6 +18,22 @@ npm run pack:check
 
 `scripts/verify-pack.mjs` runs `npm pack`, confirms only distributable files are included (excluding `eval/`, `examples/`, `test/`, `scripts/`, and `.ax-cache/`), imports the root and every subpath export, and runs the unpacked CLI (`--version`, `--help`, `init`, `check`, `search`, `brief`, `map`) inside a temporary directory.
 
+## GitHub Release Tarball Distribution (Immediate, No npm Registry Required)
+
+Pushing a matching version tag triggers `.github/workflows/release.yml`, which verifies tests/checks/evals/packing and attaches `ax-ledger-<version>.tgz` directly to the GitHub Release (without requiring npm credentials):
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Users can then install or run directly from the Release tarball — even in environments where `npm config get allow-git` is `none`:
+
+```bash
+npm i -g https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz
+npx --yes https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz --version
+```
+
 ## Enabling npm Trusted Publishing (OIDC)
 
 1. Confirm the repository hygiene scan passes (`0` private terms, emails, tokens, or absolute local paths) before publishing a public release.
