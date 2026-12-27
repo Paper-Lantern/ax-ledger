@@ -54,7 +54,7 @@ Common options:
   --version, -v    Show version and exit 0
   --help, -h       Show this help and exit 0`;
 
-const COMMAND_ALIAS = {
+const COMMAND_ALIAS = Object.assign(Object.create(null), {
   init: "init", "시작": "init",
   lookup: "lookup", "개념": "lookup",
   search: "search", "찾기": "search",
@@ -66,11 +66,11 @@ const COMMAND_ALIAS = {
   list: "list", "목록": "list",
   misses: "misses", "못찾은말": "misses",
   mcp: "mcp",
-};
+});
 
 const QUERY_CMDS = new Set(["search", "brief", "lookup", "graph"]);
 
-const KNOWN_FLAGS = {
+const KNOWN_FLAGS = Object.assign(Object.create(null), {
   "--root": "value",
   "--json": "flag",
   "--with-peers": "flag",
@@ -91,7 +91,7 @@ const KNOWN_FLAGS = {
   "--meaning": "value",
   "--hub": "value",
   "--since": "value",
-};
+});
 
 function die(msg, code = 2) {
   console.error(`ax: ${msg}\nRun "ax --help" for usage.`);
@@ -223,12 +223,39 @@ function formatCardText(c, manifest, graph) {
   return lines.join("\n");
 }
 
-function formatDecisionText(d, graph) {
+function terminalActiveDecisionIds(d, decisions = []) {
+  const byId = new Map();
+  for (const x of decisions) {
+    if (x?.id) byId.set(String(x.id).toUpperCase(), x);
+  }
+  const seen = new Set([String(d.id ?? "").toUpperCase()]);
+  const queue = (d.supersededBy ?? []).map((x) => String(x).toUpperCase());
+  const terminals = [];
+  while (queue.length) {
+    const id = queue.shift();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const node = byId.get(id);
+    if (node && (node.supersededBy?.length || node.statusCanonical === "superseded" || node.statusCanonical === "deprecated")) {
+      for (const nxt of node.supersededBy ?? []) queue.push(String(nxt).toUpperCase());
+    } else if (node) {
+      terminals.push(node.id);
+    }
+  }
+  return [...new Set(terminals)];
+}
+
+function formatDecisionText(d, graph, decisions = []) {
   const lines = [`=== Decision: ${d.title} ===`];
   lines.push(`id: ${d.id} · status: ${d.statusCanonical}${d.status && d.status !== d.statusCanonical ? ` (${d.status})` : ""} · file: ${d.file}`);
   if (d.supersededBy?.length || d.statusCanonical === "superseded") {
-    const repl = [...(d.supersededBy ?? []), ...(d.replacedByFiles ?? [])].join(", ") || "none specified";
-    lines.push(`⚠ SUPERSEDED — replacement: ${repl}`);
+    const directIds = (d.supersededBy ?? []).map((x) => String(x));
+    const repl = [...directIds, ...(d.replacedByFiles ?? [])].join(", ") || "none specified";
+    const terminals = terminalActiveDecisionIds(d, decisions);
+    const extra = terminals.length && terminals.some((t) => !directIds.map((x) => x.toUpperCase()).includes(String(t).toUpperCase()))
+      ? ` (active terminal: ${terminals.join(", ")})`
+      : "";
+    lines.push(`⚠ SUPERSEDED — replacement: ${repl}${extra}`);
   } else if (d.statusCanonical === "deprecated") {
     lines.push("⚠ DEPRECATED — do not resurrect this decision");
   }
@@ -470,25 +497,27 @@ if (cmd === "mcp") {
   const decHits = lookupDecisions(decisions, term);
 
   if (cardRes.cards.length || decHits.length) {
+    let peerHits = [];
+    if (withPeers && manifest.peers?.length) {
+      const runs = searchPeers(root, manifest.peers, term, { limit: 4, callerRoot });
+      peerHits = runs.flatMap((r) => r.results.filter((x) => !x.weak)).slice(0, 4);
+    }
     if (asJson) {
       console.log(JSON.stringify({
         match: cardRes.cards.length ? cardRes.match : "decision",
         cards: cardRes.cards.map(({ _root, ...c }) => c),
         decisions: decHits,
+        ...(withPeers ? { peerMatches: peerHits } : {}),
       }, null, 2));
     } else {
       const blocks = [
         ...cardRes.cards.map((c) => formatCardText(c, manifest, graph)),
-        ...decHits.map((d) => formatDecisionText(d, graph)),
+        ...decHits.map((d) => formatDecisionText(d, graph, decisions)),
       ];
       console.log(blocks.join("\n\n"));
-      if (withPeers && manifest.peers?.length) {
-        const runs = searchPeers(root, manifest.peers, term, { limit: 4, callerRoot });
-        const hits = runs.flatMap((r) => r.results.filter((x) => !x.weak)).slice(0, 4);
-        if (hits.length) {
-          console.log("\nRelated peer matches:");
-          for (const h of hits) console.log(`- [${h.source}] ${h.item?.title ?? ""} (${h.openPath})`);
-        }
+      if (peerHits.length) {
+        console.log("\nRelated peer matches:");
+        for (const h of peerHits) console.log(`- [${h.source}] ${h.item?.title ?? ""} (${h.openPath})`);
       }
     }
   } else {
@@ -502,7 +531,7 @@ if (cmd === "mcp") {
     let results = own;
     let allWarnings = ownWarnings;
     let usedPeers = false;
-    if ((withPeers || ownWeak) && manifest.peers?.length) {
+    if (withPeers && manifest.peers?.length) {
       const runs = searchPeers(root, manifest.peers, term, { limit: 5, callerRoot });
       allWarnings = [...ownWarnings, ...runs.flatMap((r) => r.warnings ?? [])];
       results = mergeWithPeers(manifest.name, own, runs, { limit: 5 });
@@ -514,6 +543,9 @@ if (cmd === "mcp") {
     } else if (!results.length) {
       for (const w of allWarnings) console.log(`⚠ ${w.text}`);
       console.log(`No concept card or decision matching "${term}".`);
+      if (!withPeers && ownWeak && manifest.peers?.length) {
+        console.log(`Peers available: ${manifest.peers.map((p) => p.name).join(" · ")} — pass --with-peers to include`);
+      }
       process.exit(1);
     } else {
       for (const w of allWarnings) console.log(`⚠ ${w.text}`);
@@ -522,6 +554,9 @@ if (cmd === "mcp") {
         const it = r.item ?? {};
         console.log(`${i + 1}. [${r.source}] [${it.kind}] ${it.title} (${it.line ? `${r.openPath}:${it.line}` : r.openPath})`);
       });
+      if (!withPeers && ownWeak && manifest.peers?.length) {
+        console.log(`Peers available: ${manifest.peers.map((p) => p.name).join(" · ")} — pass --with-peers to include`);
+      }
     }
   }
 }

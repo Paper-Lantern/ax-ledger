@@ -4,14 +4,32 @@
 // Zero dependencies (Node 18+ standard library only).
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
-import { loadCards, loadManifest, loadOrBuildIndex, realPathSafe, repoSynonymMap, toPosix } from "./manifest.mjs";
+import { loadCards, loadManifest, loadOrBuildIndex, realPathSafe, realPathWithAncestor, repoSynonymMap, toPosix } from "./manifest.mjs";
 import { findSuppressedAndForward, fuseRrf, mergeForwarded, scoreItems } from "./search.mjs";
 
 const BRIEF_KIND_ORDER = new Map([["concept", 0], ["decision", 1], ["adr", 2], ["doc", 3]]);
 
+export function validatePeerPath(root, rel) {
+  if (typeof rel !== "string" || !rel.trim()) {
+    return { ok: false, reason: "Empty peer path" };
+  }
+  if (path.isAbsolute(rel) || /^[A-Za-z]:[\\/]/.test(rel)) {
+    return { ok: false, reason: `Absolute peer paths are disallowed (${rel})` };
+  }
+  const absRoot = realPathSafe(root);
+  const parentDir = realPathSafe(path.dirname(absRoot));
+  const candidate = path.resolve(absRoot, rel);
+  const realCandidate = realPathWithAncestor(candidate);
+  if (realCandidate === absRoot || path.dirname(realCandidate) !== parentDir) {
+    return { ok: false, reason: `Peer path escapes sibling workspace (${rel})` };
+  }
+  return { ok: true, absDir: realCandidate };
+}
+
 export function peerRootOf(root, peer) {
   const rel = peer?.search?.root ?? peer?.path ?? null;
-  return typeof rel === "string" && rel.trim() ? path.resolve(root, rel) : null;
+  const v = validatePeerPath(root, rel);
+  return v.ok ? v.absDir : null;
 }
 
 export function expandPeersForHub(_root, manifestPeers = []) {
@@ -87,7 +105,10 @@ function queryPeerInProcess(peerDir, peerConfig, query, { limit, kind = "all", i
   }
   visited.add(realPeer);
 
-  const { manifest: ownerManifest } = loadManifest(realPeer);
+  const { manifest: ownerManifest, exists: hasManifest } = loadManifest(realPeer);
+  if (!hasManifest) {
+    return [{ name: peerConfig.name, results: [], warnings: [], why: "Peer has no ax.json manifest (opt-in required for federation)" }];
+  }
   const { cards: ownerCards } = loadCards(realPeer, ownerManifest);
   const ownerItems = loadOrBuildIndex(realPeer, { manifest: ownerManifest, cards: ownerCards, writeCache: false });
   const callerKinds = Array.isArray(peerConfig.search?.kinds)
@@ -95,7 +116,7 @@ function queryPeerInProcess(peerDir, peerConfig, query, { limit, kind = "all", i
     : (Array.isArray(peerConfig.kinds) ? peerConfig.kinds : null);
   const callerExcludeCards = Array.isArray(peerConfig.search?.exclude_kinds)
     ? peerConfig.search.exclude_kinds
-    : null;
+    : (Array.isArray(peerConfig.exclude_kinds) ? peerConfig.exclude_kinds : null);
 
   // Enforce BOTH owner-side privacy (export_kinds / private_kinds) and caller-side filters BEFORE limit and synonym map.
   const allowedPool = filterPeerPool(ownerItems, ownerManifest, callerKinds, callerExcludeCards);
@@ -139,7 +160,9 @@ function queryPeerInProcess(peerDir, peerConfig, query, { limit, kind = "all", i
       } else {
         mergedKinds = callerKinds ?? subKinds;
       }
-      const subExclude = Array.isArray(subPeer.search?.exclude_kinds) ? subPeer.search.exclude_kinds : [];
+      const subExclude = Array.isArray(subPeer.search?.exclude_kinds)
+        ? subPeer.search.exclude_kinds
+        : (Array.isArray(subPeer.exclude_kinds) ? subPeer.exclude_kinds : []);
       const mergedExclude = [...new Set([...(callerExcludeCards ?? []), ...subExclude])];
       const effectiveSub = {
         ...subPeer,
@@ -163,11 +186,22 @@ export function searchPeers(root, peers, query, { limit = 10, kind = "all", incl
   const out = [];
 
   for (const p of peers ?? []) {
-    const peerDir = peerRootOf(absRoot, p);
-    if (!peerDir) continue;
+    const pName = String(p?.name ?? "").trim();
+    if (pName === "." || pName === ".." || pName.includes("/") || pName.includes("\\") || path.isAbsolute(pName)) {
+      out.push({ name: pName || "(invalid)", results: [], warnings: [], why: `Invalid peer name (${pName})` });
+      continue;
+    }
+    const rawRel = p?.search?.root ?? p?.path;
+    if (rawRel === undefined || rawRel === null || rawRel === "") continue;
+    const v = validatePeerPath(absRoot, rawRel);
+    if (!v.ok) {
+      out.push({ name: p?.name ?? String(rawRel), results: [], warnings: [], why: v.reason });
+      continue;
+    }
+    const peerDir = v.absDir;
     // Never execute arbitrary repo-defined search.cmd/search.env — federation runs strictly in-process.
     if (!existsSync(peerDir)) {
-      out.push({ name: p.name, results: [], warnings: [], why: `Repository not found (${p.search?.root ?? p.path})` });
+      out.push({ name: p.name, results: [], warnings: [], why: `Repository not found (${rawRel})` });
       continue;
     }
     const runs = queryPeerInProcess(peerDir, p, query, { limit, kind, includeSuperseded, absCaller, visited, maxDepth });

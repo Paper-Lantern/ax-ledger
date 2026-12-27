@@ -12,7 +12,7 @@ import { normName } from "./tokenize.mjs";
 export const DEFAULT_PATH_FIELDS = ["where", "docs", "code", "data"];
 export const DEFAULT_EDGE_FIELDS = ["related", "guards", "part_of"];
 export const NON_CARD_FILES = new Set(["ax.json", "evals.json", "search_evals.json", "peers.json"]);
-export const INDEX_VERSION = 4;
+export const INDEX_VERSION = 5;
 
 const ROOT_DOC_CANDIDATES = ["README.md", "AGENTS.md", "CLAUDE.md", "ARCHITECTURE.md", "CONTRIBUTING.md", "DESIGN.md"];
 const CHANGELOG_CANDIDATES = ["CHANGELOG.md"];
@@ -26,7 +26,7 @@ export function realPathSafe(p) {
   try { return realpathSync(p); } catch { return path.resolve(p); }
 }
 
-function realPathWithAncestor(p) {
+export function realPathWithAncestor(p) {
   const resolved = path.resolve(p);
   if (existsSync(resolved)) return realPathSafe(resolved);
   const parts = [];
@@ -281,9 +281,6 @@ export function buildRepoIndex(root, manifest = loadManifest(root).manifest, car
       aliases: [...new Set([...(Array.isArray(c.aka) ? c.aka : []), ...(Array.isArray(c.search) ? c.search : [])])].filter(Boolean),
       text: [
         c.meaning,
-        (st.canonical === "deprecated" || st.canonical === "superseded") && (replacedBy.length || st.instead)
-          ? `Replaced by: ${[...replacedBy, st.instead].filter(Boolean).join(" · ")}`
-          : "",
         c.write ? `Notes: ${c.write}` : "",
         paths.length ? `Sources: ${paths.join(", ")}` : "",
         extRefs.length ? `External: ${extRefs.map((r) => `${r.peer}:${r.id}`).join(", ")}` : "",
@@ -506,7 +503,7 @@ export function loadOrBuildIndex(root, { manifest, cards, force = false, useCach
     try {
       const cached = JSON.parse(readFileSync(file, "utf8"));
       if (cached.version === INDEX_VERSION && cached.fingerprint === fp && Array.isArray(cached.items)) {
-        return cached.items;
+        return cached.items.map((it) => ({ ...it, repoRoot: absRoot }));
       }
     } catch { /* rebuild */ }
   }
@@ -517,8 +514,9 @@ export function loadOrBuildIndex(root, { manifest, cards, force = false, useCach
       const dir = path.dirname(file);
       mkdirSync(dir, { recursive: true, mode: mf.zeroConfig ? 0o700 : 0o755 });
       if (mf.zeroConfig && !isSafeZeroCacheBase()) return items;
+      const serializable = items.map(({ repoRoot: _r, ...rest }) => rest);
       const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ version: INDEX_VERSION, fingerprint: fp, builtAt: new Date().toISOString(), items }), { mode: mf.zeroConfig ? 0o600 : 0o644 });
+      writeFileSync(tmp, JSON.stringify({ version: INDEX_VERSION, fingerprint: fp, builtAt: new Date().toISOString(), items: serializable }), { mode: mf.zeroConfig ? 0o600 : 0o644 });
       renameSync(tmp, file);
     } catch { /* read-only workspace fallback */ }
   }

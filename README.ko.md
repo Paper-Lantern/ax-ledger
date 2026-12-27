@@ -23,25 +23,21 @@
 `ax.json`이 없는 저장소에서도 임시 캐시를 저장소 밖(`$XDG_CACHE_HOME/ax-ledger-cache/` 또는 `0700` 권한의 `os.tmpdir()/ax-ledger-cache-<uid>/`)에 두어 작업 트리를 더럽히지 않습니다.
 
 ```bash
-# GitHub Release 타르볼로 한 번 전역 설치 (npm 레지스트리 불필요 · npm 12+에서는 --allow-remote=root 추가)
-npm i -g https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz
+# GitHub Release 타르볼로 범용 전역 설치 (npm 레지스트리 불필요 · npm 10/11/12+ 공통)
+curl -fsSLO https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.1/ax-ledger-0.1.1.tgz && npm i -g ./ax-ledger-0.1.1.tgz
 
 ax-ledger --root <저장소 경로> 찾기 "인증"
 ax-ledger --root <저장소 경로> 브리핑 "웹훅 재시도"
 ax-ledger --root <저장소 경로> 지도 --out ax-map.html
 ```
 
-설치 없이 한 번만 실행할 수도 있습니다.
+설치 없이 한 번만 실행할 수도 있습니다 (npm 10/11에서는 `--allow-remote=root` / `--allow-git=root` 생략 가능).
 
 ```bash
-# npm 12+에서는 --allow-remote=root 추가
-npx --yes https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz --root <저장소 경로> 찾기 "인증"
+npx --yes --allow-remote=root https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.1/ax-ledger-0.1.1.tgz --root <저장소 경로> 찾기 "인증"
 
-# Git 지정자로 실행 (npm 12+에서는 --allow-git=root 추가)
-npx --yes github:Paper-Lantern/ax-ledger#v0.1.0 --root <저장소 경로> 찾기 "인증"
-
-# 범용 방법 (로컬 다운로드 후 설치)
-curl -fsSLO https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz && npm i -g ./ax-ledger-0.1.0.tgz
+# Git 지정자로 실행
+npx --yes --allow-git=root github:Paper-Lantern/ax-ledger#v0.1.1 --root <저장소 경로> 찾기 "인증"
 ```
 
 포함된 3개 저장소 연합 예제(`examples/acme-workspace`)에서 바로 확인할 수 있습니다.
@@ -116,7 +112,7 @@ node bin/ax.mjs --root examples/acme-workspace/platform-hub 점검
 
 ## 실행 별칭
 
-npm에는 별도의 `ax` 패키지가 이미 있어 충돌을 피하도록 `ax-ledger`(충돌 없는 기본 이름)와 `ax`(로컬용 짧은 별칭) 두 가지 실행 이름을 제공합니다. 현재는 GitHub Release 타르볼과 `github:Paper-Lantern/ax-ledger#v0.1.0`으로 배포하며, npmjs.com 배포가 열리면 `npx ax-ledger`도 함께 지원할 예정입니다.
+npm에는 별도의 `ax` 패키지가 이미 있어 충돌을 피하도록 `ax-ledger`(충돌 없는 기본 이름)와 `ax`(로컬용 짧은 별칭) 두 가지 실행 이름을 제공합니다. 현재는 GitHub Release 타르볼과 `github:Paper-Lantern/ax-ledger#v0.1.1`으로 배포하며, npmjs.com 배포가 열리면 `npx ax-ledger`도 함께 지원할 예정입니다.
 
 ## 문서
 

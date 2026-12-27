@@ -4,6 +4,31 @@ All notable changes to `ax-ledger` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-27
+
+### Security
+
+- Enforce direct-sibling containment on `peers[].path` and `peers[].search.root` (rejecting absolute paths, multi-level upward traversal, and escaping symlinks) and require an explicit opt-in `ax.json` manifest before federating a peer directory (`validatePeerPath`).
+- Reject invalid traversing peer names (`.`, `..`, `/`, `\`, absolute) unconditionally in both `checkRepo` and `searchPeers`.
+- Require explicit `--with-peers` (CLI `lookup`) or `with_peers: true` (MCP `ax_lookup`) before querying connected peers — removing silent cross-repo auto-fallback when local results miss or are weak.
+- Lexically validate `external_refs[].path` in `checkRepo` even when the referenced peer directory is absent (catching `../` and absolute paths in single-repo CI).
+- Strip host absolute `repoRoot` paths when persisting `.ax-cache/index.json` (bumping `INDEX_VERSION` to `5`) and re-hydrate `repoRoot` in memory on cache load.
+- Use null-prototype lookup maps for CLI commands/flags and search `kindAlias` to prevent prototype key collisions (e.g., `toString`).
+
+### Fixed
+
+- Eliminate false-positive deprecation warnings and `forwardedFrom` tags when querying an active replacement directly (e.g., `ADR-0003` or active concept IDs) by removing `Replaced by:` text from deprecated concept searchable bodies, stripping replacement-reference lines when scoring retired items, and skipping warnings whose terminal active target matches the query directly.
+- Honor top-level `peers[].exclude_kinds` alongside `peers[].search.exclude_kinds` in both 1-hop and 2-hop federation, and validate peer filter array types in `checkRepo`.
+- Include `peerMatches` in `ax lookup <term> --with-peers --json` for parity with text output.
+- Show `(active terminal: ...)` when looking up multi-hop superseded ADRs via CLI or MCP.
+- Point SARIF `ax/SUPERSEDE_CYCLE` findings to the participating ADR file instead of the ADR directory.
+- Fix MCP stdio framing detection when a non-standard leading header arrives split across chunks before `Content-Length`.
+
+### Changed
+
+- Updated READMEs, publishing guide, and install snippets to reference `v0.1.1` with directly executable npm 12+ `--allow-remote=root` / `--allow-git=root` flags, a universal `curl` local tarball fallback, and machine-dependent latency notes.
+- Updated `package.json` `homepage` to `https://paper-lantern.github.io/ax-ledger/` and fixed `eval/scale-bench.mjs` header file count (`192`).
+
 ## [0.1.0] - 2026-12-27
 
 ### Added

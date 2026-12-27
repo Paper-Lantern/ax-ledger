@@ -208,7 +208,7 @@ export function scoreItems(items, query, {
   useCoverageWeight = true,
   useSupersedeDecay = true,
 } = {}) {
-  const aliases = { adr: "decision", ...kindAlias };
+  const aliases = Object.assign(Object.create(null), { adr: "decision" }, kindAlias);
   const kindFilter = aliases[kind] ?? kind;
   const exemptKinds = new Set(exemptLifecycleKinds);
   const qNorm = normName(query);
@@ -404,7 +404,7 @@ export function scoreItems(items, query, {
  * upgrading existing partial-overlap matches to non-weak with forwardedFrom attribution.
  */
 export function mergeForwarded(ownHits, forwarded, { kind = "all", limit = 10, kindAlias = {} } = {}) {
-  const aliases = { adr: "decision", ...kindAlias };
+  const aliases = Object.assign(Object.create(null), { adr: "decision" }, kindAlias);
   const kindFilter = aliases[kind] ?? kind;
   const byUid = new Map();
   for (const h of ownHits ?? []) {
@@ -433,6 +433,14 @@ export function mergeForwarded(ownHits, forwarded, { kind = "all", limit = 10, k
       return bf - af;
     })
     .slice(0, limit);
+}
+
+function stripReplacementLines(text) {
+  if (!text) return "";
+  return String(text)
+    .replace(/^\s*(?:[-*]\s*)?(?:status:\s*)?(?:superseded\s+by|replaced\s+by|대체(?:됨)?\s*:).*$/gim, "")
+    .replace(/\bReplaced by:\s*[^\n]+/gi, "")
+    .trim();
 }
 
 /**
@@ -490,12 +498,14 @@ export function findSuppressedAndForward(items, query, { synonymMap = new Map(),
     return terminals;
   };
 
-  const hits = scoreItems(retired, query, {
+  const origByUid = new Map(retired.map((it) => [it.uid, it]));
+  const cleanedRetired = retired.map((it) => ({ ...it, text: stripReplacementLines(it.text) }));
+  const hits = scoreItems(cleanedRetired, query, {
     synonymMap,
     limit: Math.max(limit * 3, 12),
     includeSuperseded: true,
     useSupersedeDecay: false,
-  });
+  }).map((h) => ({ ...h, item: origByUid.get(h.item.uid) ?? h.item }));
 
   // Group hits per canonical file (or id) first so decision records win over doc sections without a non-transitive sort.
   const grouped = new Map();
@@ -516,6 +526,17 @@ export function findSuppressedAndForward(items, query, { synonymMap = new Map(),
     .sort((a, b) => b.maxScore - a.maxScore)
     .map((g) => ({ ...g.hit, score: g.maxScore }));
 
+  const qNorm = normName(query);
+  const qTokens = new Set(tokenize(query));
+  const matchesTargetDirectly = (item) => {
+    if (!item || !qNorm) return false;
+    if (item.id && normName(item.id) === qNorm) return true;
+    if ((item.names ?? []).some((n) => normName(n) === qNorm)) return true;
+    if (item.id && qTokens.has(String(item.id).toLowerCase())) return true;
+    if (item.file && normName(pathBasename(item.file).replace(/\.md$/i, "")) === qNorm) return true;
+    return false;
+  };
+
   const warnings = [];
   const forwarded = [];
   const seenWarn = new Set();
@@ -532,11 +553,14 @@ export function findSuppressedAndForward(items, query, { synonymMap = new Map(),
     const it = h.item;
     const warnKey = it.file ? String(it.file).replace(/\\/g, "/") : (it.id ?? it.uid);
     if (seenWarn.has(warnKey)) continue;
-    seenWarn.add(warnKey);
 
     const directReplIds = [...new Set([...(it.supersededBy ?? []), ...(it.replacedBy ?? [])].map((x) => String(x)))];
     const directReplFiles = [...new Set(it.replacedByFiles ?? [])];
     const terminals = terminalActiveOf(it);
+    // Do not emit tombstone warnings when the user directly queried the terminal active replacement itself.
+    if (!matchesTargetDirectly(it) && terminals.some(matchesTargetDirectly)) continue;
+    seenWarn.add(warnKey);
+
     const terminalIds = [...new Set(terminals.map((t) => t.id ?? t.file).filter(Boolean))];
     const labelParts = [...new Set([...(terminalIds.length ? terminalIds : [...directReplIds, ...directReplFiles]), it.instead].filter(Boolean))];
     const kindTag = it.kind === "concept"

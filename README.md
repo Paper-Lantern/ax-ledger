@@ -23,25 +23,21 @@
 Works on any repository immediately — no `ax.json` required, and stores its disposable cache outside the repo under `$XDG_CACHE_HOME/ax-ledger-cache/` (or `os.tmpdir()/ax-ledger-cache-<uid>/` with `0700` permissions):
 
 ```bash
-# Install once globally from the GitHub Release tarball (no npm registry required; on npm 12+, add --allow-remote=root)
-npm i -g https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz
+# Universal install from the GitHub Release tarball (no npm registry required; works on npm 10/11/12+)
+curl -fsSLO https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.1/ax-ledger-0.1.1.tgz && npm i -g ./ax-ledger-0.1.1.tgz
 
 ax-ledger --root /path/to/repo search "authentication"
 ax-ledger --root /path/to/repo brief "webhook retries"
 ax-ledger --root /path/to/repo map --out ax-map.html
 ```
 
-Or run one-shot without installing globally:
+Or run one-shot without installing globally (flags below target npm 12+ defaults; npm 10/11 users can omit `--allow-remote=root` / `--allow-git=root`):
 
 ```bash
-# On npm 12+, add --allow-remote=root
-npx --yes https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz --root /path/to/repo search "authentication"
+npx --yes --allow-remote=root https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.1/ax-ledger-0.1.1.tgz --root /path/to/repo search "authentication"
 
-# Or via Git specifier (on npm 12+, add --allow-git=root)
-npx --yes github:Paper-Lantern/ax-ledger#v0.1.0 --root /path/to/repo search "authentication"
-
-# Universal fallback (download locally first, then install)
-curl -fsSLO https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz && npm i -g ./ax-ledger-0.1.0.tgz
+# Or via Git specifier
+npx --yes --allow-git=root github:Paper-Lantern/ax-ledger#v0.1.1 --root /path/to/repo search "authentication"
 ```
 
 Or run from a local checkout on the included 3-repo federated showcase:
@@ -114,7 +110,7 @@ Re-run: `npm run eval:scale`. Full breakdown & actual R@1 misses: [`eval/SCALE_R
 
 - **Takeaway:** True zero-config lifecycle parsing alone eliminated all `26` grep traps and hit `R@1 = 1` (`R@3 = 1`) on the synthetic Forgemesh fixture. Concept cards helped most on `acme-workspace`'s bilingual/alias queries (`0.786 -> 0.964`), whereas on Forgemesh 3 cards outranked their target ADRs (`sp04`, `sm04`, `sm08`), and unidirectional synonyms (`0.944`) beat clique expansion (`0.907`).
 - **Federation (6 cross-repo queries):** `R@1 = 1`, `R@3 = 1`, `MRR = 1`, `openPath` `59 / 59` (`0` missing), privacy canary leaks `0`
-- **Latency & footprint:** cold index build (4 repos) `103 ms` · warm cache load `14.5 ms` · per-repo local query p50/p95 `29.08 ms / 37.47 ms` (~136 items/repo) · `ax brief --with-peers` `223 ms` (`135 tok`, vs `164` always-on `AGENTS.md`/`CLAUDE.md` tokens; agents still open 1–2 files after pulling a brief)
+- **Latency & footprint (machine-dependent wall-clock timing):** cold index build (4 repos) `103 ms` · warm cache load `14.5 ms` · per-repo local query p50/p95 `29.08 ms / 37.47 ms` (~136 items/repo) · `ax brief --with-peers` `223 ms` (`135 tok`, vs `164` always-on `AGENTS.md`/`CLAUDE.md` tokens; agents still open 1–2 files after pulling a brief)
 
 ---
 
@@ -146,7 +142,7 @@ Re-run: `npm run eval:scale`. Full breakdown & actual R@1 misses: [`eval/SCALE_R
 
 ## CLI Bin Aliases
 
-Because an unrelated website-auditing package owns the bare `ax` binary on npm, `package.json` exposes `ax-ledger` (primary unambiguous name) and `ax` (short local alias). Releases are currently distributed via GitHub Release tarballs and `github:Paper-Lantern/ax-ledger#v0.1.0`; `npx ax-ledger` via npmjs.com will follow once npm registry publishing is enabled.
+Because an unrelated website-auditing package owns the bare `ax` binary on npm, `package.json` exposes `ax-ledger` (primary unambiguous name) and `ax` (short local alias). Releases are currently distributed via GitHub Release tarballs and `github:Paper-Lantern/ax-ledger#v0.1.1`; `npx ax-ledger` via npmjs.com will follow once npm registry publishing is enabled.
 
 ## MCP Server (Claude Code / Cursor / Codex)
 
@@ -166,7 +162,7 @@ Exposes 6 read-only pull tools (`ax_lookup`, `ax_search`, `ax_brief`, `ax_graph`
 ## GitHub Actions / CI
 
 ```yaml
-- uses: Paper-Lantern/ax-ledger@v0.1.0
+- uses: Paper-Lantern/ax-ledger@v0.1.1
   with:
     sarif-file: ax-check.sarif
     eval-file: ontology/search_evals.json

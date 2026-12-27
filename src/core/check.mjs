@@ -3,7 +3,7 @@
 // Zero dependencies (Node 18+ standard library only).
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { peerRootOf } from "./federation.mjs";
+import { peerRootOf, validatePeerPath } from "./federation.mjs";
 import { cardPaths, cardWords, collectFiles, loadCards, loadDecisions, loadManifest, normalizeStatus, realPathSafe, safeResolveInside, toPosix } from "./manifest.mjs";
 import { parseFrontMatter } from "./markdown.mjs";
 import { normName } from "./tokenize.mjs";
@@ -295,11 +295,17 @@ export function checkRepo(root) {
           const peerName = String(ref.peer).trim();
           const mappedPeerDir = peerDirs.get(peerName);
           const badPeerName = peerName === "." || peerName === ".." || peerName.includes("/") || peerName.includes("\\") || path.isAbsolute(peerName);
-          if (!mappedPeerDir && badPeerName) {
+          if (badPeerName) {
             problems.push({ code: "PATH_OUTSIDE_ROOT", file: c._file, message: `${at}: external_refs[${i}] peer "${peerName}" is invalid or escapes sibling workspace` });
             continue;
           }
           if (ref.path) {
+            const rawRef = String(ref.path);
+            const normRef = path.posix.normalize(toPosix(rawRef));
+            if (path.isAbsolute(rawRef) || /^[A-Za-z]:[\\/]/.test(rawRef) || normRef === ".." || normRef.startsWith("../")) {
+              problems.push({ code: "PATH_OUTSIDE_ROOT", file: c._file, message: `${at}: external_refs[${i}] path escapes peer root (${ref.path})` });
+              continue;
+            }
             const pd = mappedPeerDir ?? path.resolve(absRoot, "..", peerName);
             if (existsSync(pd)) {
               const safeRef = safeResolveInside(pd, ref.path);
@@ -324,14 +330,25 @@ export function checkRepo(root) {
     }
   }
   for (const cyc of cycles) {
-    problems.push({ code: "SUPERSEDE_CYCLE", file: manifest.adr_dirs?.[0] ?? "docs", message: `Decision supersede cycle: ${cyc.join(" -> ")}` });
+    const firstDec = decisions.find((d) => String(d.id).toUpperCase() === String(cyc[0]).toUpperCase());
+    problems.push({ code: "SUPERSEDE_CYCLE", file: firstDec?.file ?? manifest.adr_dirs?.[0] ?? "docs", message: `Decision supersede cycle: ${cyc.join(" -> ")}` });
   }
 
-  // Peer config validation (reject arbitrary command/env execution)
+  // Peer config validation (reject arbitrary command/env execution and out-of-workspace paths)
   for (const [i, p] of (manifest.peers ?? []).entries()) {
     if (!p || typeof p !== "object" || !String(p.name ?? "").trim()) {
       problems.push({ code: "INVALID_PEER", file: manifestFile ?? "ax.json", message: `peers[${i}]: "name" is required` });
       continue;
+    }
+    const pName = String(p.name).trim();
+    if (pName === "." || pName === ".." || pName.includes("/") || pName.includes("\\") || path.isAbsolute(pName)) {
+      problems.push({ code: "PATH_OUTSIDE_ROOT", file: manifestFile ?? "ax.json", message: `peers[${i}]: invalid peer name "${pName}"` });
+    }
+    if (p.kinds !== undefined && !Array.isArray(p.kinds)) {
+      problems.push({ code: "INVALID_PEER", file: manifestFile ?? "ax.json", message: `peers[${i}] (${p.name}): kinds must be an array` });
+    }
+    if (p.exclude_kinds !== undefined && !Array.isArray(p.exclude_kinds)) {
+      problems.push({ code: "INVALID_PEER", file: manifestFile ?? "ax.json", message: `peers[${i}] (${p.name}): exclude_kinds must be an array` });
     }
     if (p.search !== undefined) {
       if (!p.search || typeof p.search !== "object") {
@@ -348,10 +365,18 @@ export function checkRepo(root) {
       if (p.search.kinds !== undefined && !Array.isArray(p.search.kinds)) {
         problems.push({ code: "INVALID_PEER", file: manifestFile ?? "ax.json", message: `peers[${i}] (${p.name}): search.kinds must be an array` });
       }
+      if (p.search.exclude_kinds !== undefined && !Array.isArray(p.search.exclude_kinds)) {
+        problems.push({ code: "INVALID_PEER", file: manifestFile ?? "ax.json", message: `peers[${i}] (${p.name}): search.exclude_kinds must be an array` });
+      }
     }
-    const pd = peerRootOf(absRoot, p);
-    if (pd && !existsSync(pd)) {
-      skipped.push({ code: "MISSING_PEER_DIR", file: manifestFile ?? "ax.json", message: `peers[${i}] (${p.name}): directory not present (${p.search?.root ?? p.path})` });
+    const rawPeerPath = p.search?.root ?? p.path;
+    if (rawPeerPath !== undefined && rawPeerPath !== null) {
+      const v = validatePeerPath(absRoot, rawPeerPath);
+      if (!v.ok) {
+        problems.push({ code: "PATH_OUTSIDE_ROOT", file: manifestFile ?? "ax.json", message: `peers[${i}] (${p.name}): ${v.reason}` });
+      } else if (!existsSync(v.absDir)) {
+        skipped.push({ code: "MISSING_PEER_DIR", file: manifestFile ?? "ax.json", message: `peers[${i}] (${p.name}): directory not present (${rawPeerPath})` });
+      }
     }
   }
 

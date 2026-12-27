@@ -295,5 +295,57 @@ test("Round 6 regressions: filename-tag isolation on non-compound queries, jwt A
   }
 });
 
+test("Round 7 regressions: querying active replacement directly emits zero spurious warnings and no forwardedFrom", async () => {
+  const { scoreItems, mergeForwarded, loadCards } = await import("../src/index.mjs");
+  const root = makeTemp({
+    "docs/adr/ADR-0001-legacy.md": "---\nid: ADR-0001\nstatus: Superseded by ADR-0002\n---\n# ADR-0001: Legacy Cron\n\n## Decision\n\nRun nightly cron polling.\n",
+    "docs/adr/ADR-0002-mid.md": "---\nid: ADR-0002\nstatus: Superseded by ADR-0003\n---\n# ADR-0002: Batch Queue\n\n## Decision\n\nUse batch queue workers.\n",
+    "docs/adr/ADR-0003-outbox.md": "---\nid: ADR-0003\nstatus: Accepted\n---\n# ADR-0003: Async Outbox\n\n## Decision\n\nPublish webhook events via transactional outbox.\n",
+    "ontology/concepts/core.json": JSON.stringify([
+      {
+        id: "legacy-cron",
+        name: "Legacy Cron Polling",
+        status: { value: "deprecated", replaced_by: ["payment-webhooks"], instead: "Use payment-webhooks (ADR-0003)." },
+        meaning: "Old cron polling settlement.",
+        where: ["docs/adr/ADR-0001-legacy.md"],
+      },
+      {
+        id: "payment-webhooks",
+        name: "Payment Webhooks",
+        meaning: "Active transactional outbox webhooks.",
+        where: ["docs/adr/ADR-0003-outbox.md"],
+      },
+    ]),
+    "ax.json": JSON.stringify({
+      name: "dedup-repo",
+      concepts_dir: "ontology/concepts",
+      adr_dirs: ["docs/adr"],
+      search_sources: [{ kind: "adr", dir: "docs/adr" }],
+    }),
+  });
+  try {
+    const { manifest } = loadManifest(root);
+    const { cards } = loadCards(root, manifest);
+    const items = loadOrBuildIndex(root, { manifest, cards, useCache: false });
+
+    for (const q of ["ADR-0003", "payment-webhooks"]) {
+      const own = scoreItems(items, q, { limit: 5 });
+      const { warnings, forwarded } = findSuppressedAndForward(items, q, { limit: 3 });
+      assert.equal(warnings.length, 0, `${q}: unexpected warnings ${JSON.stringify(warnings)}`);
+      assert.equal(forwarded.length, 0, `${q}: unexpected forwarded ${JSON.stringify(forwarded)}`);
+      const merged = mergeForwarded(own, forwarded, { limit: 5 });
+      assert.equal(merged.some((r) => Boolean(r.forwardedFrom)), false, `${q}: unexpected forwardedFrom`);
+    }
+
+    // Historical query MUST still warn and forward transitively to ADR-0003
+    const hist = findSuppressedAndForward(items, "nightly cron polling", { limit: 3 });
+    assert.ok(hist.warnings.length >= 1);
+    assert.ok(hist.forwarded.some((f) => f.item.id === "ADR-0003" || f.item.id === "payment-webhooks"), JSON.stringify(hist));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+
 
 

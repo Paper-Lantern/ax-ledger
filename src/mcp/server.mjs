@@ -108,12 +108,39 @@ function formatCard(c, manifest, graph) {
   return lines.join("\n");
 }
 
-function formatDecision(d) {
+function terminalActiveDecisionIds(d, decisions = []) {
+  const byId = new Map();
+  for (const x of decisions) {
+    if (x?.id) byId.set(String(x.id).toUpperCase(), x);
+  }
+  const seen = new Set([String(d.id ?? "").toUpperCase()]);
+  const queue = (d.supersededBy ?? []).map((x) => String(x).toUpperCase());
+  const terminals = [];
+  while (queue.length) {
+    const id = queue.shift();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const node = byId.get(id);
+    if (node && (node.supersededBy?.length || node.statusCanonical === "superseded" || node.statusCanonical === "deprecated")) {
+      for (const nxt of node.supersededBy ?? []) queue.push(String(nxt).toUpperCase());
+    } else if (node) {
+      terminals.push(node.id);
+    }
+  }
+  return [...new Set(terminals)];
+}
+
+function formatDecision(d, decisions = []) {
   const lines = [`=== Decision: ${d.title} ===`];
   lines.push(`Status: ${d.statusCanonical} · File: ${d.file}`);
   if (d.supersededBy?.length || d.statusCanonical === "superseded") {
-    const repl = [...(d.supersededBy ?? []), ...(d.replacedByFiles ?? [])].join(", ") || "none specified";
-    lines.push(`⚠ SUPERSEDED — replacement: ${repl}`);
+    const directIds = (d.supersededBy ?? []).map((x) => String(x));
+    const repl = [...directIds, ...(d.replacedByFiles ?? [])].join(", ") || "none specified";
+    const terminals = terminalActiveDecisionIds(d, decisions);
+    const extra = terminals.length && terminals.some((t) => !directIds.map((x) => x.toUpperCase()).includes(String(t).toUpperCase()))
+      ? ` (active terminal: ${terminals.join(", ")})`
+      : "";
+    lines.push(`⚠ SUPERSEDED — replacement: ${repl}${extra}`);
   } else if (d.statusCanonical === "deprecated") {
     lines.push("⚠ DEPRECATED — do not resurrect this decision");
   }
@@ -181,7 +208,7 @@ function callTool(root, name, args = {}) {
     const decHits = lookupDecisions(decisions, term);
     const out = [
       ...cardRes.cards.map((c) => formatCard(c, manifest, graph)),
-      ...decHits.map(formatDecision),
+      ...decHits.map((d) => formatDecision(d, decisions)),
     ];
     if (cardRes.cards.length || decHits.length) {
       if (withPeersArg.value && manifest.peers?.length) {
@@ -202,11 +229,10 @@ function callTool(root, name, args = {}) {
     const { warnings: ownWarnings, forwarded } = findSuppressedAndForward(items, term, { synonymMap: syn, limit: 3 });
     const own = mergeForwarded(ownRaw, forwarded, { limit: 5 })
       .map((r) => ({ ...r, source: manifest.name, repoRoot: absRoot, relFile: r.item.relFile ?? r.item.file, openPath: r.item.relFile ?? r.item.file }));
-    const ownWeak = !own.length || own.every((r) => r.weak);
     let results = own;
     let allWarnings = ownWarnings;
     let usedPeers = false;
-    if ((withPeersArg.value || ownWeak) && manifest.peers?.length) {
+    if (withPeersArg.value && manifest.peers?.length) {
       const runs = searchPeers(absRoot, manifest.peers, term, { limit: 5, callerRoot: absRoot });
       allWarnings = [...ownWarnings, ...runs.flatMap((r) => r.warnings ?? [])];
       results = mergeWithPeers(manifest.name, own, runs, { limit: 5 });
@@ -412,10 +438,16 @@ export function startMcpServer(root = process.cwd()) {
       }
       const headPeek = buf.subarray(0, Math.min(buf.length, 4096)).toString("utf8");
       const looksFramed = /^(?:Content-Length|Content-Type):/i.test(headPeek)
-        || (/^[A-Za-z][A-Za-z0-9-]*:\s/.test(headPeek) && /^Content-Length:/im.test(headPeek));
+        || (!/^\s*[\[{]/.test(headPeek) && /^[A-Za-z][A-Za-z0-9-]*:\s/.test(headPeek));
       if (looksFramed) {
         const sep = findHeaderSep(buf);
-        if (!sep) return;
+        if (!sep) {
+          if (flushEnd) {
+            buf = Buffer.alloc(0);
+            send({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Missing or invalid Content-Length header" } }, true);
+          }
+          return;
+        }
         const header = buf.subarray(0, sep.idx).toString("utf8");
         const m = header.match(/^Content-Length:\s*(\d+)\s*$/im);
         if (!m) {

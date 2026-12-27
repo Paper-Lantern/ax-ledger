@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Reproducible open-source-scale benchmark (4 repos, ~189 Markdown files, 60 queries across 7 categories).
+// Reproducible open-source-scale benchmark (4 repos, 192 Markdown files, 60 queries across 7 categories).
 // Usage: node eval/scale-bench.mjs [--write]
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";

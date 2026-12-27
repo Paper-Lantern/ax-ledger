@@ -1,6 +1,6 @@
 {
   "name": "ax-ledger",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Git-native, zero-dependency concept & decision ledger for AI coding agents — pull-based context, anti-resurrection guardrails, multi-repo federation, and built-in evals vs grep.",
   "type": "module",
   "license": "MIT",
@@ -12,7 +12,7 @@
   "bugs": {
     "url": "https://github.com/Paper-Lantern/ax-ledger/issues"
   },
-  "homepage": "https://github.com/Paper-Lantern/ax-ledger",
+  "homepage": "https://paper-lantern.github.io/ax-ledger/",
   "publishConfig": {
     "access": "public"
   },

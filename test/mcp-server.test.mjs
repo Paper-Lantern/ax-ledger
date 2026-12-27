@@ -130,3 +130,68 @@ test("Round 5 MCP regressions: ax_lookup hybrid fallback, ax_graph validation, n
   assert.deepEqual(longRes.result, {});
 });
 
+test("Round 7 MCP regressions: explicit with_peers=false, split non-standard header, prototype kind, multi-hop ADR terminal", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const { spawn } = await import("node:child_process");
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ax-r7-mcp-"));
+  try {
+    const caller = path.join(tmp, "caller");
+    const peer = path.join(tmp, "peer");
+    fs.mkdirSync(path.join(caller, "docs", "adr"), { recursive: true });
+    fs.mkdirSync(path.join(peer, "docs"), { recursive: true });
+    fs.writeFileSync(path.join(peer, "docs", "secret.md"), "# Peer Note\n\nPEER_ONLY_MARKER_555\n");
+    fs.writeFileSync(path.join(peer, "ax.json"), JSON.stringify({ name: "peer", search_sources: [{ kind: "doc", dir: "docs" }] }));
+    fs.writeFileSync(path.join(caller, "docs", "adr", "ADR-001.md"), "---\nid: ADR-001\nstatus: Superseded by ADR-002\n---\n# ADR-001: First\n");
+    fs.writeFileSync(path.join(caller, "docs", "adr", "ADR-002.md"), "---\nid: ADR-002\nstatus: Superseded by ADR-003\n---\n# ADR-002: Second\n");
+    fs.writeFileSync(path.join(caller, "docs", "adr", "ADR-003.md"), "---\nid: ADR-003\nstatus: Accepted\n---\n# ADR-003: Third\n");
+    fs.writeFileSync(path.join(caller, "ax.json"), JSON.stringify({
+      name: "caller",
+      adr_dirs: ["docs/adr"],
+      peers: [{ name: "peer", path: "../peer" }],
+    }));
+
+    // with_peers: false MUST NOT auto-query peer even when local match misses
+    const noPeer = handleMcpMessage(caller, { jsonrpc: "2.0", id: 30, method: "tools/call", params: { name: "ax_lookup", arguments: { term: "PEER_ONLY_MARKER_555", with_peers: false } } });
+    assert.equal(noPeer.result.content[0].text.includes("Peer Note"), false, noPeer.result.content[0].text);
+    assert.equal(noPeer.result.content[0].text.includes("secret.md"), false, noPeer.result.content[0].text);
+    const yesPeer = handleMcpMessage(caller, { jsonrpc: "2.0", id: 31, method: "tools/call", params: { name: "ax_lookup", arguments: { term: "PEER_ONLY_MARKER_555", with_peers: true } } });
+    assert.ok(yesPeer.result.content[0].text.includes("peer"), yesPeer.result.content[0].text);
+
+    // Multi-hop ADR lookup displays active terminal ADR-003
+    const mh = handleMcpMessage(caller, { jsonrpc: "2.0", id: 32, method: "tools/call", params: { name: "ax_lookup", arguments: { term: "ADR-001" } } });
+    assert.match(mh.result.content[0].text, /active terminal: ADR-003/);
+
+    // Prototype key kind does not resolve to Object.prototype.toString
+    const proto = handleMcpMessage(caller, { jsonrpc: "2.0", id: 33, method: "tools/call", params: { name: "ax_search", arguments: { query: "ADR-003", kind: "toString" } } });
+    assert.equal(proto.result.isError, false);
+    assert.match(proto.result.content[0].text, /No matches/);
+
+    // Non-standard header split across two chunks emits zero spurious -32700 errors
+    const out = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [BIN, "--root", caller, "mcp"]);
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d) => { stdout += d.toString("utf8"); });
+      child.stderr.on("data", (d) => { stderr += d.toString("utf8"); });
+      child.on("error", reject);
+      child.on("close", (code) => resolve({ code, stdout, stderr }));
+      const payload = JSON.stringify({ jsonrpc: "2.0", id: 34, method: "ping" });
+      child.stdin.write("X-Custom: foo\r\n");
+      setTimeout(() => {
+        child.stdin.write(`Content-Length: ${Buffer.byteLength(payload, "utf8")}\r\n\r\n${payload}`);
+        child.stdin.end();
+      }, 30);
+    });
+    assert.equal(out.code, 0, out.stderr);
+    assert.equal(out.stdout.includes("-32700"), false, out.stdout);
+    const sep = out.stdout.indexOf("\r\n\r\n");
+    assert.ok(sep > 0, out.stdout);
+    assert.equal(JSON.parse(out.stdout.slice(sep + 4)).id, 34);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+

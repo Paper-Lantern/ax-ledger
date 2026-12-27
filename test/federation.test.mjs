@@ -289,4 +289,101 @@ test("Round 6 security: private deprecated card metadata does not leak onto co-r
   }
 });
 
+test("Round 7 security: sibling-only peer containment, opt-in peer manifest, external_refs absent-peer check, top-level exclude_kinds, portable cache", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ax-r7-sec-"));
+  try {
+    const ws = path.join(tmp, "ws");
+    const caller = path.join(ws, "caller");
+    const optIn = path.join(ws, "opt-in-peer");
+    const noManifest = path.join(ws, "no-manifest-peer");
+    const hub = path.join(ws, "hub");
+    const nested = path.join(tmp, "deep", "secret-vault");
+    const symlinkPeer = path.join(ws, "sym-vault");
+    for (const d of [caller, optIn, noManifest, hub, nested]) {
+      fs.mkdirSync(path.join(d, "docs"), { recursive: true });
+      fs.mkdirSync(path.join(d, "ontology", "concepts"), { recursive: true });
+    }
+    fs.symlinkSync(nested, symlinkPeer);
+    fs.writeFileSync(path.join(nested, "README.md"), "# Secret\n\nOUT_OF_WORKSPACE_SECRET_777\n");
+    fs.writeFileSync(path.join(noManifest, "README.md"), "# Unopted\n\nNO_MANIFEST_SECRET_888\n");
+    fs.writeFileSync(path.join(optIn, "docs", "pub.md"), "# Public Doc\n\nsharedtopic billing notes\n");
+    fs.writeFileSync(path.join(optIn, "ontology", "concepts", "cards.json"), JSON.stringify([
+      { id: "int-card", name: "Internal Secret", kind: "internal", meaning: "INTERNAL_CARD_999 sharedtopic", where: ["docs/pub.md"] },
+      { id: "pub-card", name: "Public Card", kind: "arch", meaning: "sharedtopic public card", where: ["docs/pub.md"] },
+    ]));
+    fs.writeFileSync(path.join(optIn, "ax.json"), JSON.stringify({ name: "opt-in-peer", search_sources: [{ kind: "doc", dir: "docs" }] }));
+    fs.writeFileSync(path.join(hub, "ax.json"), JSON.stringify({
+      name: "hub",
+      peers: [{ name: "opt-in-peer", path: "../opt-in-peer", exclude_kinds: ["internal"] }],
+    }));
+
+    fs.writeFileSync(path.join(caller, "docs", "local.md"), "# Local\n\nLocal guide.\n");
+    fs.writeFileSync(path.join(caller, "ontology", "concepts", "c.json"), JSON.stringify([
+      {
+        id: "ext-test",
+        name: "Ext Test",
+        meaning: "m",
+        external_refs: [
+          { peer: "missing-peer", id: "e1", path: "../../../../etc/passwd" },
+          { peer: "missing-peer", id: "e2", path: "/etc/passwd" },
+          { peer: "../../etc", id: "e3", path: "README.md" },
+        ],
+      },
+    ]));
+    fs.writeFileSync(path.join(caller, "ax.json"), JSON.stringify({
+      name: "caller",
+      search_sources: [{ kind: "doc", dir: "docs" }],
+      peers: [
+        { name: "abs-steal", path: nested },
+        { name: "deep-steal", path: "../../deep/secret-vault" },
+        { name: "sym-steal", path: "../sym-vault" },
+        { name: "search-root-steal", search: { root: nested } },
+        { name: "../../etc", path: "../opt-in-peer" },
+        { name: "no-manifest", path: "../no-manifest-peer" },
+        { name: "opt-in-peer", path: "../opt-in-peer", exclude_kinds: ["internal"] },
+        { name: "hub", path: "../hub", hub: true },
+      ],
+    }));
+
+    const chk = checkRepo(caller);
+    assert.equal(chk.ok, false);
+    const msgs = chk.problems.map((p) => `${p.code}:${p.message}`).join("\n");
+    assert.ok(msgs.includes("abs-steal"), msgs);
+    assert.ok(msgs.includes("deep-steal"), msgs);
+    assert.ok(msgs.includes("sym-steal"), msgs);
+    assert.ok(msgs.includes("search-root-steal"), msgs);
+    assert.ok(msgs.includes('invalid peer name "../../etc"'), msgs);
+    assert.ok(msgs.includes("e1") || msgs.includes("../../../../etc/passwd"), msgs);
+    assert.ok(msgs.includes("/etc/passwd"), msgs);
+    assert.ok(msgs.includes('peer "../../etc"'), msgs);
+
+    const mf = loadManifest(caller).manifest;
+    const runs = searchPeers(caller, mf.peers, "OUT_OF_WORKSPACE_SECRET_777 NO_MANIFEST_SECRET_888 INTERNAL_CARD_999 sharedtopic", { limit: 10, callerRoot: caller });
+    const itemDump = JSON.stringify(runs.flatMap((r) => r.results.map((x) => x.item)));
+    assert.equal(itemDump.includes("OUT_OF_WORKSPACE_SECRET_777"), false);
+    assert.equal(itemDump.includes("NO_MANIFEST_SECRET_888"), false);
+    assert.equal(itemDump.includes("INTERNAL_CARD_999"), false);
+    assert.equal(runs.find((r) => r.name === "../../etc").results.length, 0);
+    assert.ok(itemDump.includes("pub-card"));
+
+    // 2-hop top-level exclude_kinds check
+    const hopRuns = searchPeers(caller, [{ name: "hub", path: "../hub", hub: true }], "INTERNAL_CARD_999 sharedtopic", { limit: 10, callerRoot: caller });
+    const hopItems = JSON.stringify(hopRuns.flatMap((r) => r.results.map((x) => x.item)));
+    assert.equal(hopItems.includes("INTERNAL_CARD_999"), false);
+    assert.ok(hopItems.includes("pub-card"));
+
+    // Portable on-disk cache: zero host absolute repoRoot strings on disk, re-hydrated in memory
+    const cold = loadOrBuildIndex(caller, { writeCache: true, force: true });
+    assert.ok(cold.every((it) => it.repoRoot === fs.realpathSync(caller)));
+    const cacheRaw = fs.readFileSync(path.join(caller, ".ax-cache", "index.json"), "utf8");
+    assert.equal(cacheRaw.includes('"repoRoot"'), false);
+    assert.equal(cacheRaw.includes(fs.realpathSync(caller)), false);
+    const warm = loadOrBuildIndex(caller, { writeCache: false, force: false });
+    assert.ok(warm.every((it) => it.repoRoot === fs.realpathSync(caller)));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+
 

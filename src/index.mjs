@@ -19,7 +19,7 @@ export {
   alwaysOnTokenTax,
 } from "./core/manifest.mjs";
 export { buildGraph, filterSubgraph, lookupCards, lookupDecisions, formatGraphText, formatGraphMermaid } from "./core/graph.mjs";
-export { expandPeersForHub, searchPeers, mergeWithPeers, selectBriefPeerHits, resolvePeerOpenPath } from "./core/federation.mjs";
+export { validatePeerPath, expandPeersForHub, searchPeers, mergeWithPeers, selectBriefPeerHits, resolvePeerOpenPath } from "./core/federation.mjs";
 export { buildBrief, clip } from "./core/brief.mjs";
 export { checkRepo, formatCheckText, formatCheckMarkdown, formatCheckSarif } from "./core/check.mjs";
 export { loadEvalSet, runEval, grepSearcher, fileLevel, formatEvalTable, compareBaseline } from "./core/eval.mjs";
