@@ -23,7 +23,7 @@
 Works on any repository immediately — no `ax.json` required, and stores its disposable cache outside the repo under `$XDG_CACHE_HOME/ax-ledger-cache/` (or `os.tmpdir()/ax-ledger-cache-<uid>/` with `0700` permissions):
 
 ```bash
-# Install once globally from the GitHub Release tarball (no npm registry required; works when allow-git=none)
+# Install once globally from the GitHub Release tarball (no npm registry required; on npm 12+, add --allow-remote=root)
 npm i -g https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz
 
 ax-ledger --root /path/to/repo search "authentication"
@@ -34,10 +34,14 @@ ax-ledger --root /path/to/repo map --out ax-map.html
 Or run one-shot without installing globally:
 
 ```bash
+# On npm 12+, add --allow-remote=root
 npx --yes https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz --root /path/to/repo search "authentication"
 
-# Or via Git specifier when git fetching is enabled in npm
-npx github:Paper-Lantern/ax-ledger#v0.1.0 --root /path/to/repo search "authentication"
+# Or via Git specifier (on npm 12+, add --allow-git=root)
+npx --yes github:Paper-Lantern/ax-ledger#v0.1.0 --root /path/to/repo search "authentication"
+
+# Universal fallback (download locally first, then install)
+curl -fsSLO https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz && npm i -g ./ax-ledger-0.1.0.tgz
 ```
 
 Or run from a local checkout on the included 3-repo federated showcase:

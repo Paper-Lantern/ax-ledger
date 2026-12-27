@@ -27,11 +27,13 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-Users can then install or run directly from the Release tarball — even in environments where `npm config get allow-git` is `none`:
+Users can then install or run directly from the Release tarball (on npm 12+, which defaults to `allow-remote=none`, pass `--allow-remote=root` or download with `curl` and install the local `.tgz` file):
 
 ```bash
-npm i -g https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz
-npx --yes https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz --version
+npm i -g --allow-remote=root https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz
+npx --yes --allow-remote=root https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz --version
+# Or universal local download fallback:
+curl -fsSLO https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.1.0/ax-ledger-0.1.0.tgz && npm i -g ./ax-ledger-0.1.0.tgz
 ```
 
 ## Enabling npm Trusted Publishing (OIDC)
