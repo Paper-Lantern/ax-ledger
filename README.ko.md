@@ -25,7 +25,7 @@
 
 ```bash
 # GitHub Release 타르볼로 범용 전역 설치 (npm 레지스트리 불필요 · npm 10/11/12+ 공통)
-curl -fsSLO https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.2.0/ax-ledger-0.2.0.tgz && npm i -g ./ax-ledger-0.2.0.tgz
+curl -fsSLO https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.3.0/ax-ledger-0.3.0.tgz && npm i -g ./ax-ledger-0.3.0.tgz
 
 ax-ledger --root <저장소 경로> 찾기 "인증"
 ax-ledger --root <저장소 경로> 브리핑 "웹훅 재시도"
@@ -35,10 +35,10 @@ ax-ledger --root <저장소 경로> 지도 --out ax-map.html
 설치 없이 한 번만 실행할 수도 있습니다 (npm 10/11에서는 `--allow-remote=root` / `--allow-git=root` 생략 가능).
 
 ```bash
-npx --yes --allow-remote=root https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.2.0/ax-ledger-0.2.0.tgz --root <저장소 경로> 찾기 "인증"
+npx --yes --allow-remote=root https://github.com/Paper-Lantern/ax-ledger/releases/download/v0.3.0/ax-ledger-0.3.0.tgz --root <저장소 경로> 찾기 "인증"
 
 # Git 지정자로 실행
-npx --yes --allow-git=root github:Paper-Lantern/ax-ledger#v0.2.0 --root <저장소 경로> 찾기 "인증"
+npx --yes --allow-git=root github:Paper-Lantern/ax-ledger#v0.3.0 --root <저장소 경로> 찾기 "인증"
 ```
 
 포함된 3개 저장소 연합 예제(`examples/acme-workspace`)에서 바로 확인할 수 있습니다.
@@ -100,9 +100,10 @@ node bin/ax.mjs --root examples/acme-workspace/platform-hub 점검
 | 영어 | 한국어 | 역할 |
 |---|---|---|
 | `ax-ledger init` | `시작` | `ontology/ax.json`, 빈 `core.json`, 시드 `search_evals.json` 생성 및 생애주기 점검 출력 |
-| `ax-ledger lookup <term>` | `개념` | 개념 카드 또는 ADR 결정, 대체 안내, 연결 관계, `external_refs` 조회 |
+| `ax-ledger lookup <term>` | `개념` | 개념 카드 또는 ADR 결정, 대체 안내, 연결 관계, `external_refs`(`show: true` 미리보기) 조회 |
 | `ax-ledger search "<query>"` | `찾기` | 하이브리드 검색 · 대체 자동 포워딩 (`--with-peers` / `--함께`, `--include-superseded`, `--json`) |
 | `ax-ledger brief "<task>"` | `브리핑` | 예산 엄격 제한 브리핑 (`--budget`, `--compact`, `--with-peers` / `--함께`) |
+| `ax-ledger doc <file> [sections...]` | `문서` | 예산 내 마크다운 목차 · 절 발췌 · `--from` 이어 보기 · `--find`/`--찾기` · `--peer <name>` |
 | `ax-ledger graph [term]` | `그래프` | 개념 · ADR · 외부 연결 그래프 또는 부분 그래프 (`--format text\|json\|mermaid`) |
 | `ax-ledger map` | `지도` | 오프라인 단일 HTML 지도 (`--with-eval`, `--out`) |
 | `ax-ledger check` | `점검` | 스키마 · 경로 격리 · `UNSAFE_PEER_CMD` · 폐지 대체 · ADR 체인 · 낡은 근거 문서 드리프트 검사 (`--changed <ref>`, `--format sarif`) |
@@ -113,7 +114,7 @@ node bin/ax.mjs --root examples/acme-workspace/platform-hub 점검
 
 ## 실행 별칭
 
-npm에는 별도의 `ax` 패키지가 이미 있어 충돌을 피하도록 `ax-ledger`(충돌 없는 기본 이름)와 `ax`(로컬용 짧은 별칭) 두 가지 실행 이름을 제공합니다. 현재는 GitHub Release 타르볼과 `github:Paper-Lantern/ax-ledger#v0.2.0`으로 배포하며, npmjs.com 배포가 열리면 `npx ax-ledger`도 함께 지원할 예정입니다.
+npm에는 별도의 `ax` 패키지가 이미 있어 충돌을 피하도록 `ax-ledger`(충돌 없는 기본 이름)와 `ax`(로컬용 짧은 별칭) 두 가지 실행 이름을 제공합니다. 현재는 GitHub Release 타르볼과 `github:Paper-Lantern/ax-ledger#v0.3.0`으로 배포하며, npmjs.com 배포가 열리면 `npx ax-ledger`도 함께 지원할 예정입니다.
 
 ## 문서
 
@@ -124,7 +125,6 @@ npm에는 별도의 `ax` 패키지가 이미 있어 충돌을 피하도록 `ax-l
 - 변경 이력: [`CHANGELOG.md`](CHANGELOG.md)
 - 소형 벤치마크 (`acme-workspace`): [`eval/RESULTS.md`](eval/RESULTS.md)
 - 대규모 벤치마크 (Forgemesh, 192개 문서 / 4개 저장소): [`eval/SCALE_RESULTS.md`](eval/SCALE_RESULTS.md)
-- 에이전트 스킬: [`skills/ax-ledger/SKILL.md`](skills/ax-ledger/SKILL.md)
 
 ## 라이선스
 

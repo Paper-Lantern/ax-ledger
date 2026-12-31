@@ -25,12 +25,12 @@
     "id": "federation",
     "name": "Multi-Repo Federation",
     "aka": ["peers", "external_refs", "hub routing", "교차 검색"],
-    "search": ["openPath", "kinds filter", "privacy boundary", "bucketed RRF", "deduplication"],
+    "search": ["openPath", "kinds filter", "privacy boundary", "bucketed RRF", "deduplication", "show preview", "isPeerFileAllowed"],
     "kind": "core",
     "status": "active",
-    "meaning": "Federates queries across independent repositories (1-hop or 2-hop via hub) with per-peer kinds privacy allowlists, caller-relative openPath resolution, and concept deduplication.",
+    "meaning": "Federates queries across independent repositories (1-hop or 2-hop via hub) with per-peer kinds privacy allowlists, caller-relative openPath resolution, opt-in external_refs.show previews, and concept deduplication.",
     "where": ["src/core/federation.mjs"],
-    "related": ["search-engine", "ledger-schema", "briefing"]
+    "related": ["search-engine", "ledger-schema", "briefing", "doc-reader"]
   },
   {
     "id": "briefing",
@@ -41,7 +41,18 @@
     "status": "active",
     "meaning": "Assembles a compact, budget-capped task briefing containing active deprecation warnings, concepts, decisions, 1-hop graph neighbors, and optional peer excerpts.",
     "where": ["src/core/brief.mjs"],
-    "related": ["anti-resurrection", "federation", "mcp-server"]
+    "related": ["anti-resurrection", "federation", "mcp-server", "doc-reader"]
+  },
+  {
+    "id": "doc-reader",
+    "name": "Budgeted Markdown Section Reader",
+    "aka": ["ax doc", "ax_doc", "문서"],
+    "search": ["outline", "TOC", "sections", "pagination", "from_line", "max_chars", "in-file find"],
+    "kind": "core",
+    "status": "active",
+    "meaning": "Reads Markdown outline TOCs with auto-collapse, selected sections, line-paginated slices, and in-file matches within a character budget, including privacy-enforced peer reads.",
+    "where": ["src/core/doc.mjs"],
+    "related": ["briefing", "federation", "mcp-server"]
   },
   {
     "id": "eval-lab",
@@ -80,11 +91,11 @@
     "id": "mcp-server",
     "name": "Stdio MCP Server",
     "aka": ["ax mcp", "JSON-RPC 2.0", "MCP"],
-    "search": ["ax_lookup", "ax_search", "ax_brief", "ax_graph", "ax_list", "ax_check", "stdio"],
+    "search": ["ax_lookup", "ax_search", "ax_brief", "ax_doc", "ax_graph", "ax_list", "ax_check", "stdio"],
     "kind": "surface",
     "status": "active",
-    "meaning": "Zero-dependency JSON-RPC 2.0 stdio MCP server exposing six read-only pull tools for Claude Code, Cursor, Codex, and other MCP hosts.",
+    "meaning": "Zero-dependency JSON-RPC 2.0 stdio MCP server exposing seven read-only pull tools (with explicit readOnlyHint, destructiveHint, idempotentHint, openWorldHint) for Claude Code, Cursor, Codex, and other MCP hosts.",
     "where": ["src/mcp/server.mjs", "bin/ax.mjs"],
-    "related": ["briefing", "search-engine", "federation"]
+    "related": ["briefing", "doc-reader", "search-engine", "federation"]
   }
 ]

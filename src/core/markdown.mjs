@@ -50,22 +50,28 @@ export function parseFrontMatter(raw) {
   }
 
   let endIdx = -1;
+  let sawKv = false;
+  let sawHeading = false;
   for (let i = 1; i < lines.length; i++) {
     const t = lines[i].trim();
     if (t === "---" || t === "...") {
       endIdx = i;
       break;
     }
-    if (/^#{1,6}\s/.test(lines[i])) return { meta: {}, body: src, bodyStartLine: 1 };
-    if (!t || t.startsWith("#")) continue;
+    if (!t) continue;
+    if (t.startsWith("#")) {
+      if (/^#{1,6}\s/.test(lines[i])) sawHeading = true;
+      continue;
+    }
     const isKv = /^[A-Za-z0-9_-]+\s*:/.test(lines[i]);
     const isListItem = /^\s+-\s+/.test(lines[i]) || /^-\s+/.test(lines[i]);
     const isIndented = /^\s+/.test(lines[i]);
     if (!isKv && !isListItem && !isIndented) {
       return { meta: {}, body: src, bodyStartLine: 1 };
     }
+    if (isKv) sawKv = true;
   }
-  if (endIdx < 1) {
+  if (endIdx < 1 || (sawHeading && !sawKv)) {
     return { meta: {}, body: src, bodyStartLine: 1 };
   }
 
@@ -580,6 +586,13 @@ export function applySupersedeGraph(decisions) {
 const HISTORICAL_PREFIX_RE = /(?:\b(?:supersedes?|replaces?|replaced|deprecated|obsoletes?|obsoleted|migrating\s+from|migrated\s+from|formerly|previously|instead\s+of|overturns?|abolishes?|retires?|retired|archived|legacy)\b|뒤집음|대체|폐지|폐기|이전|보류|기존)/i;
 const DECISION_RANGE_RE = /\b((?:ADR|RFC|DEC|DR|DESIGN|PROP)[-_]?\d+|[dg]\d+|D-\d+)\s*(?:\.\.|~|–|—)\s*((?:ADR|RFC|DEC|DR|DESIGN|PROP)[-_]?\d+|[dg]\d+|D-\d+)\b/gi;
 const INACTIVE_DOC_STATUS_RE = /\b(?:archive|archived|deprecated|obsolete|retired|abolished|rejected|superseded|replaced)\b|보관|폐지|폐기|대체됨/i;
+const ARCHIVE_PATH_RE = /(?:^|\/)(?:_archive|archive|archived)\//i;
+
+export function isArchivePath(relPath) {
+  if (!relPath) return false;
+  const norm = String(relPath).replace(/\\/g, "/").replace(/^\.\//, "");
+  return ARCHIVE_PATH_RE.test(norm);
+}
 
 function stripFencedBlocks(text) {
   const lines = String(text ?? "").split(/\r?\n/);
@@ -633,6 +646,7 @@ function isInactiveDocFrontMatter(meta = {}) {
  */
 export function findStaleDecisionRefs(rawText, retiredDecisions, { maxChars = 2200, relPath = null } = {}) {
   if (!rawText || !retiredDecisions) return [];
+  if (relPath && isArchivePath(relPath)) return [];
   const { meta, body } = parseFrontMatter(rawText);
   if (isInactiveDocFrontMatter(meta)) return [];
 

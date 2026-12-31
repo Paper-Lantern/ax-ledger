@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { peerRootOf, validatePeerPath } from "./federation.mjs";
 import { cardPaths, cardWords, collectFiles, loadCards, loadDecisions, loadManifest, normalizeStatus, realPathSafe, safeResolveInside, toPosix } from "./manifest.mjs";
-import { findDecisionRanges, findStaleDecisionRefs, parseFrontMatter } from "./markdown.mjs";
+import { findDecisionRanges, findStaleDecisionRefs, isArchivePath, parseFrontMatter } from "./markdown.mjs";
 import { normName } from "./tokenize.mjs";
 
 const CHANGED_BASE_RE = /^[A-Za-z0-9._/@^~-]+$/;
@@ -376,6 +376,11 @@ export function checkRepo(root, { changedBase = null } = {}) {
             problems.push({ code: "PATH_OUTSIDE_ROOT", file: c._file, ...cardId, message: `${at}: external_refs[${i}] peer "${peerName}" is invalid or escapes sibling workspace` });
             continue;
           }
+          if (ref.show !== undefined && typeof ref.show !== "boolean") {
+            problems.push({ code: "INVALID_EXTERNAL_REF", file: c._file, ...cardId, message: `${at}: external_refs[${i}].show must be a boolean` });
+          } else if (ref.show === true && !ref.path) {
+            warnings.push({ code: "INVALID_EXTERNAL_REF", file: c._file, ...cardId, message: `${at}: external_refs[${i}] sets show: true without a "path"` });
+          }
           if (ref.path) {
             const rawRef = String(ref.path);
             const normRef = path.posix.normalize(toPosix(rawRef));
@@ -456,7 +461,7 @@ export function checkRepo(root, { changedBase = null } = {}) {
       }
       for (const f of files) {
         const rel = toPosix(path.relative(absRoot, f));
-        if (!rel.endsWith(".md") || scannedDocs.has(rel) || decisionFiles.has(rel) || tableFiles.has(rel)) continue;
+        if (!rel.endsWith(".md") || scannedDocs.has(rel) || decisionFiles.has(rel) || tableFiles.has(rel) || isArchivePath(rel)) continue;
         scannedDocs.add(rel);
         try {
           const raw = readFileSync(f, "utf8");

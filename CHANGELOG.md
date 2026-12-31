@@ -4,6 +4,18 @@ All notable changes to `ax-ledger` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-31
+
+### Added
+
+- **Budgeted Markdown section reader (`src/core/doc.mjs`, CLI `ax doc` / `ax 문서`, MCP `ax_doc`, export `ax-ledger/core/doc`):** inspect outline TOCs with automatic deep-heading collapse, extract sections by `#N` index or heading text within a strict character budget (`--max`, default `12000`), paginate with `--from`, search in-file matches grouped by heading (`--find` / `--찾기`), and read allowed peer docs via `--peer <name>` under owner-side privacy and path-containment rules.
+- **Opt-in `external_refs[].show: true` preview (`readExternalRef` / `isPeerFileAllowed` / `formatExternalRefLines`):** previews referenced peer documents' YAML frontmatter and fence-aware `##` section headings (with 1-based line numbers) in CLI `lookup` (text & `--json`) and MCP `ax_lookup`, gated by opt-in `ax.json` manifests, sibling containment, `private_kinds` / `export_kinds`, and frontmatter `private: true` checks. `ax check` validates `show` is boolean and warns when `show: true` omits `path`.
+
+### Fixed
+
+- **Archive directory stale-decision suppression (`isArchivePath`):** skips `STALE_DOC_CITES_RETIRED_DECISION` drift warnings for files under `_archive/`, `archive/`, or `archived/` directories even without frontmatter `status: archive` (bumping `INDEX_VERSION` to `7`).
+- **Complete MCP read-only annotations:** all 7 read-only MCP tools now explicitly expose `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, and `openWorldHint: false`.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

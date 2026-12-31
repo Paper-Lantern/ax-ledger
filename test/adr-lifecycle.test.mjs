@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { applySupersedeGraph, checkRepo, findSuppressedAndForward, formatEvalTable, KO_SUFFIX_RE, loadManifest, loadOrBuildIndex, parseAdrFile, parseDecisionTable, parseFrontMatter, parseMarkdownSections } from "../src/index.mjs";
+import { applySupersedeGraph, buildRepoIndex, checkRepo, findStaleDecisionRefs, findSuppressedAndForward, formatEvalTable, isArchivePath, KO_SUFFIX_RE, loadManifest, loadOrBuildIndex, parseAdrFile, parseDecisionTable, parseFrontMatter, parseMarkdownSections } from "../src/index.mjs";
 
 function makeTemp(files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ax-adr-"));
@@ -442,6 +442,53 @@ test("v0.2.0 checkRepo changedBase scopes downstream stale docs and rejects unsa
     const bad = checkRepo(root, { changedBase: "--exec=id" });
     assert.equal(bad.ok, false);
     assert.equal(bad.problems[0].code, "INVALID_CHANGED_BASE");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v0.3.0 archive folders suppress stale-decision warnings without frontmatter", () => {
+  assert.equal(isArchivePath("docs/_archive/old.md"), true);
+  assert.equal(isArchivePath("docs/archive/legacy.md"), true);
+  assert.equal(isArchivePath("archived/notes.md"), true);
+  assert.equal(isArchivePath("docs/guide.md"), false);
+  assert.equal(isArchivePath("docs/archiving-plan.md"), false);
+
+  const root = makeTemp({
+    "docs/adr/ADR-0001.md": "---\nid: ADR-0001\nstatus: Superseded by ADR-0002\n---\n# ADR-0001: Old\n",
+    "docs/adr/ADR-0002.md": "---\nid: ADR-0002\nstatus: Accepted\n---\n# ADR-0002: New\nSupersedes ADR-0001.\n",
+    "docs/guide.md": "# Active Guide\n\nFollows ADR-0001 strictly.\n",
+    "docs/_archive/old.md": "# Old Draft\n\nFollows ADR-0001.\n",
+    "docs/archive/legacy.md": "# Legacy Spec\n\nFollows ADR-0001.\n",
+    "archived/notes.md": "# Archived Notes\n\nFollows ADR-0001.\n",
+    "ax.json": JSON.stringify({
+      name: "archive-test",
+      adr_dirs: ["docs/adr"],
+      search_sources: [
+        { kind: "doc", dir: "docs" },
+        { kind: "doc", dir: "archived" },
+      ],
+    }),
+  });
+  try {
+    const retired = [{ id: "ADR-0001", statusCanonical: "superseded", supersededBy: ["ADR-0002"], file: "docs/adr/ADR-0001.md" }];
+    assert.equal(findStaleDecisionRefs("Follows ADR-0001.\n", retired, { relPath: "docs/guide.md" }).length, 1);
+    assert.deepEqual(findStaleDecisionRefs("Follows ADR-0001.\n", retired, { relPath: "docs/_archive/old.md" }), []);
+    assert.deepEqual(findStaleDecisionRefs("Follows ADR-0001.\n", retired, { relPath: "docs/archive/legacy.md" }), []);
+    assert.deepEqual(findStaleDecisionRefs("Follows ADR-0001.\n", retired, { relPath: "archived/notes.md" }), []);
+
+    const idx = buildRepoIndex(root);
+    const activeItems = idx.filter((it) => it.file === "docs/guide.md");
+    assert.ok(activeItems.some((it) => (it.staleDecisionRefs ?? []).some((r) => r.id === "ADR-0001")));
+    for (const archFile of ["docs/_archive/old.md", "docs/archive/legacy.md", "archived/notes.md"]) {
+      const archItems = idx.filter((it) => it.file === archFile);
+      assert.ok(archItems.length > 0, `expected indexed items for ${archFile}`);
+      assert.ok(archItems.every((it) => !(it.staleDecisionRefs?.length)), `unexpected stale warning for ${archFile}`);
+    }
+
+    const chk = checkRepo(root);
+    const staleFiles = chk.warnings.filter((w) => w.code === "STALE_DOC_CITES_RETIRED_DECISION").map((w) => w.file);
+    assert.deepEqual(staleFiles, ["docs/guide.md"]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

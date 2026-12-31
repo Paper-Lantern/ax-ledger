@@ -15,7 +15,7 @@ test("MCP handler implements initialize, tools/list, and all 6 read-only pull to
 
   const list = handleMcpMessage(HUB, { jsonrpc: "2.0", id: 2, method: "tools/list" });
   assert.equal(list.result.tools.length, MCP_TOOLS.length);
-  assert.equal(list.result.tools.length, 6);
+  assert.equal(list.result.tools.length, 7);
 
   const lookup = handleMcpMessage(HUB, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "ax_lookup", arguments: { term: "Session Cookie Store" } } });
   assert.equal(lookup.result.isError, false);
@@ -50,7 +50,7 @@ test("MCP stdio server handles both newline-delimited and Content-Length framed 
   assert.equal(r2.status, 0, r2.stderr);
   assert.match(r2.stdout, /^Content-Length: \d+\r\n\r\n/);
   const jsonPart = r2.stdout.slice(r2.stdout.indexOf("\r\n\r\n") + 4);
-  assert.equal(JSON.parse(jsonPart).result.tools.length, 6);
+  assert.equal(JSON.parse(jsonPart).result.tools.length, 7);
 
   // LF-only Content-Length with Content-Type before Content-Length
   const lfBody = JSON.stringify({ jsonrpc: "2.0", id: 3, method: "ping" });
@@ -226,6 +226,95 @@ test("v0.2.0 MCP: ax_check changed_base, ax_search stale-doc warning, ax_lookup 
     const badChk = handleMcpMessage(tmp, { jsonrpc: "2.0", id: 42, method: "tools/call", params: { name: "ax_check", arguments: { changed_base: "--bad" } } });
     assert.equal(badChk.result.isError, true);
     assert.match(badChk.result.content[0].text, /INVALID_CHANGED_BASE/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("v0.3.0 MCP: ax_doc TOC/sections/find/peer/validation and ax_lookup external_refs.show preview", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ax-v030-mcp-"));
+  try {
+    const ws = path.join(tmp, "ws");
+    const caller = path.join(ws, "caller");
+    const peer = path.join(ws, "peer");
+    fs.mkdirSync(path.join(caller, "docs"), { recursive: true });
+    fs.mkdirSync(path.join(caller, "ontology", "concepts"), { recursive: true });
+    fs.mkdirSync(path.join(peer, "docs", "public"), { recursive: true });
+    fs.mkdirSync(path.join(peer, "docs", "private"), { recursive: true });
+
+    fs.writeFileSync(path.join(caller, "docs", "guide.md"), "# Guide\n\n## One\nFirst line\nSecond line\n\n## Two\nTarget keyword_alpha here\n");
+    fs.writeFileSync(path.join(peer, "docs", "public", "api.md"), "---\nowner: platform\n---\n# API\n\n## Endpoints\nPOST /events\n");
+    fs.writeFileSync(path.join(peer, "docs", "private", "secret.md"), "---\nsecret: PEER_SECRET_888\n---\n# Secret\nPEER_SECRET_888\n");
+    fs.writeFileSync(path.join(peer, "ax.json"), JSON.stringify({
+      name: "peer",
+      private_kinds: ["private"],
+      export_kinds: ["doc"],
+      search_sources: [
+        { kind: "doc", dir: "docs/public" },
+        { kind: "private", dir: "docs/private" },
+      ],
+    }));
+    fs.writeFileSync(path.join(caller, "ontology", "concepts", "cards.json"), JSON.stringify([
+      {
+        id: "webhook-link",
+        name: "Webhook Link",
+        meaning: "Links to peer API spec",
+        external_refs: [
+          { peer: "peer", id: "api-spec", path: "docs/public/api.md", show: true },
+          { peer: "peer", id: "priv-spec", path: "docs/private/secret.md", show: true },
+        ],
+      },
+    ]));
+    fs.writeFileSync(path.join(caller, "ax.json"), JSON.stringify({
+      name: "caller",
+      concepts_dir: "ontology/concepts",
+      search_sources: [{ kind: "doc", dir: "docs" }],
+      peers: [{ name: "peer", path: "../peer" }],
+    }));
+
+    // ax_doc TOC
+    const toc = handleMcpMessage(caller, { jsonrpc: "2.0", id: 50, method: "tools/call", params: { name: "ax_doc", arguments: { file: "docs/guide.md" } } });
+    assert.equal(toc.result.isError, false);
+    assert.match(toc.result.content[0].text, /#2 One/);
+
+    // ax_doc section + max_chars pagination
+    const sec = handleMcpMessage(caller, { jsonrpc: "2.0", id: 51, method: "tools/call", params: { name: "ax_doc", arguments: { file: "docs/guide.md", sections: ["#2"], max_chars: 16 } } });
+    assert.equal(sec.result.isError, false);
+    assert.match(sec.result.content[0].text, /## One/);
+    assert.match(sec.result.content[0].text, /--from/);
+
+    // ax_doc find
+    const found = handleMcpMessage(caller, { jsonrpc: "2.0", id: 52, method: "tools/call", params: { name: "ax_doc", arguments: { file: "docs/guide.md", find: "KEYWORD_ALPHA" } } });
+    assert.equal(found.result.isError, false);
+    assert.match(found.result.content[0].text, /#3 Two/);
+
+    // ax_doc peer allowed & blocked
+    const peerOk = handleMcpMessage(caller, { jsonrpc: "2.0", id: 53, method: "tools/call", params: { name: "ax_doc", arguments: { file: "docs/public/api.md", peer: "peer", sections: ["#2"] } } });
+    assert.equal(peerOk.result.isError, false);
+    assert.match(peerOk.result.content[0].text, /POST \/events/);
+    const peerBlock = handleMcpMessage(caller, { jsonrpc: "2.0", id: 54, method: "tools/call", params: { name: "ax_doc", arguments: { file: "docs/private/secret.md", peer: "peer" } } });
+    assert.equal(peerBlock.result.isError, true);
+    assert.equal(peerBlock.result.content[0].text.includes("PEER_SECRET_888"), false);
+
+    // ax_doc traversal rejected
+    const trav = handleMcpMessage(caller, { jsonrpc: "2.0", id: 55, method: "tools/call", params: { name: "ax_doc", arguments: { file: "../peer/docs/private/secret.md" } } });
+    assert.equal(trav.result.isError, true);
+    assert.equal(trav.result.content[0].text.includes("PEER_SECRET_888"), false);
+
+    // ax_doc invalid params -> -32602
+    assert.equal(handleMcpMessage(caller, { jsonrpc: "2.0", id: 56, method: "tools/call", params: { name: "ax_doc", arguments: { file: "docs/guide.md", find: "x", sections: ["#2"] } } }).error.code, -32602);
+    assert.equal(handleMcpMessage(caller, { jsonrpc: "2.0", id: 57, method: "tools/call", params: { name: "ax_doc", arguments: { file: "docs/guide.md", sections: "bad" } } }).error.code, -32602);
+    assert.equal(handleMcpMessage(caller, { jsonrpc: "2.0", id: 58, method: "tools/call", params: { name: "ax_doc", arguments: { file: "docs/guide.md", max_chars: 0 } } }).error.code, -32602);
+
+    // ax_lookup shows external_refs.show preview and blocks private peer ref
+    const lk = handleMcpMessage(caller, { jsonrpc: "2.0", id: 59, method: "tools/call", params: { name: "ax_lookup", arguments: { term: "Webhook Link" } } });
+    assert.equal(lk.result.isError, false);
+    assert.match(lk.result.content[0].text, /owner: platform/);
+    assert.match(lk.result.content[0].text, /Endpoints \(L6\)/);
+    assert.match(lk.result.content[0].text, /preview blocked/);
+    assert.equal(lk.result.content[0].text.includes("PEER_SECRET_888"), false);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

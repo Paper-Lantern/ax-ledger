@@ -1,6 +1,6 @@
 {
   "name": "ax-ledger",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Git-native, zero-dependency concept & decision ledger for AI coding agents — pull-based context, anti-resurrection guardrails, multi-repo federation, and built-in evals vs grep.",
   "type": "module",
   "license": "MIT",
@@ -39,6 +39,7 @@
     "./core/eval": "./src/core/eval.mjs",
     "./core/federation": "./src/core/federation.mjs",
     "./core/manifest": "./src/core/manifest.mjs",
+    "./core/doc": "./src/core/doc.mjs",
     "./mcp": "./src/mcp/server.mjs",
     "./map": "./src/map/render-html.mjs"
   },

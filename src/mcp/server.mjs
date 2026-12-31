@@ -5,7 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildBrief } from "../core/brief.mjs";
 import { checkRepo, formatCheckText } from "../core/check.mjs";
-import { mergeWithPeers, searchPeers } from "../core/federation.mjs";
+import { DEFAULT_DOC_MAX, readDoc } from "../core/doc.mjs";
+import { formatExternalRefLines, mergeWithPeers, readExternalRef, searchPeers } from "../core/federation.mjs";
 import { buildGraph, filterSubgraph, formatGraphMermaid, formatGraphText, lookupCards, lookupDecisions } from "../core/graph.mjs";
 import { cardPaths, loadCards, loadDecisions, loadManifest, loadOrBuildIndex, normalizeStatus, realPathSafe, repoSynonymMap } from "../core/manifest.mjs";
 import { findSuppressedAndForward, mergeForwarded, scoreItems } from "../core/search.mjs";
@@ -62,6 +63,23 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: "ax_doc",
+    description: "Read a Markdown outline TOC, selected sections, line-paginated slice, or in-file matches within a character budget (supports optional privacy-enforced peer reads).",
+    annotations: READ_ONLY_ANNOTATIONS,
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: { type: "string", description: "Repository-relative Markdown file path" },
+        sections: { type: "array", items: { type: "string" }, description: "Optional section selectors (#N index or heading text)" },
+        find: { type: "string", description: "Optional case-insensitive in-file search string (cannot combine with sections or from_line)" },
+        from_line: { type: "integer", description: "Optional 1-based starting line number" },
+        max_chars: { type: "integer", description: `Character budget (default ${DEFAULT_DOC_MAX})` },
+        peer: { type: "string", description: "Optional configured peer repository name" },
+      },
+      required: ["file"],
+    },
+  },
+  {
     name: "ax_graph",
     description: "Inspect the concept, decision, deprecation, and external_refs graph in text, JSON, or Mermaid format.",
     annotations: READ_ONLY_ANNOTATIONS,
@@ -92,7 +110,7 @@ export const MCP_TOOLS = [
   },
 ];
 
-function formatCard(c, manifest, graph) {
+function formatCard(c, manifest, graph, root = null) {
   const st = normalizeStatus(c.status);
   const paths = cardPaths(c, manifest.path_fields);
   const lines = [`=== Concept: ${c.name} (${c.id}) ===`];
@@ -108,7 +126,11 @@ function formatCard(c, manifest, graph) {
   if (out.length) lines.push(`Outgoing: ${out.join(", ")}`);
   if (inc.length) lines.push(`Incoming: ${inc.join(", ")}`);
   if (Array.isArray(c.external_refs) && c.external_refs.length) {
-    lines.push(`External refs: ${c.external_refs.map((r) => `[${r.peer}] ${r.id}${r.path ? ` (${r.path})` : ""}`).join(", ")}`);
+    lines.push("External refs:");
+    for (const r of c.external_refs) {
+      const preview = r.show === true && root ? readExternalRef(r, { root, callerRoot: root, manifest }) : null;
+      lines.push(...formatExternalRefLines(r, preview));
+    }
   }
   return lines.join("\n");
 }
@@ -200,6 +222,33 @@ function callTool(root, name, args = {}) {
     return { text: formatCheckText(res), isError: !res.ok };
   }
 
+  if (name === "ax_doc") {
+    const fileArg = requireStringArg(args, "file");
+    if (fileArg.error) return { invalidParams: fileArg.error };
+    if (args.sections !== undefined && (!Array.isArray(args.sections) || args.sections.some((s) => typeof s !== "string" || !s.trim()))) {
+      return { invalidParams: 'Invalid params: "sections" must be an array of non-empty strings' };
+    }
+    const sectionsVal = args.sections ? args.sections.map((s) => s.trim()) : [];
+    const findArg = optionalString(args, "find", null);
+    if (findArg.error) return { invalidParams: findArg.error };
+    const fromArg = optionalPositiveInt(args, "from_line", null);
+    if (fromArg.error) return { invalidParams: fromArg.error };
+    const maxArg = optionalPositiveInt(args, "max_chars", DEFAULT_DOC_MAX);
+    if (maxArg.error) return { invalidParams: maxArg.error };
+    const peerArg = optionalString(args, "peer", null);
+    if (peerArg.error) return { invalidParams: peerArg.error };
+    const res = readDoc(absRoot, fileArg.value, {
+      sections: sectionsVal,
+      find: findArg.value,
+      fromLine: fromArg.value,
+      maxChars: maxArg.value,
+      peer: peerArg.value,
+      cmdLabel: "ax",
+    });
+    if (res.code === "INVALID_PARAMS") return { invalidParams: res.error };
+    return { text: res.text || res.error || "", isError: !res.ok };
+  }
+
   const { manifest } = loadManifest(absRoot);
   const { cards } = loadCards(absRoot, manifest);
   const { decisions } = loadDecisions(absRoot, manifest);
@@ -214,7 +263,7 @@ function callTool(root, name, args = {}) {
     const cardRes = lookupCards(cards, term);
     const decHits = lookupDecisions(decisions, term);
     const out = [
-      ...cardRes.cards.map((c) => formatCard(c, manifest, graph)),
+      ...cardRes.cards.map((c) => formatCard(c, manifest, graph, absRoot)),
       ...decHits.map((d) => formatDecision(d, decisions)),
     ];
     if (cardRes.cards.length || decHits.length) {

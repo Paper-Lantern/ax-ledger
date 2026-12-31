@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkRepo, expandPeersForHub, initRepo, loadCards, loadManifest, loadOrBuildIndex, mergeWithPeers, repoSynonymMap, scoreItems, searchPeers } from "../src/index.mjs";
+import { checkRepo, expandPeersForHub, formatExternalRefLines, initRepo, isPeerFileAllowed, loadCards, loadManifest, loadOrBuildIndex, mergeWithPeers, readExternalRef, repoSynonymMap, scoreItems, searchPeers } from "../src/index.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WS = path.join(ROOT, "examples", "acme-workspace");
@@ -385,5 +385,124 @@ test("Round 7 security: sibling-only peer containment, opt-in peer manifest, ext
   }
 });
 
+test("v0.3.0 external_refs.show preview enforces peer privacy, opt-in manifest, containment, and fence-aware headings", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ax-v030-ext-show-"));
+  try {
+    const ws = path.join(tmp, "ws");
+    const caller = path.join(ws, "caller");
+    const peer = path.join(ws, "peer");
+    const noManifest = path.join(ws, "unopted");
+    const outside = path.join(tmp, "outside.md");
+    for (const d of [caller, peer, noManifest]) {
+      fs.mkdirSync(path.join(d, "docs", "public"), { recursive: true });
+      fs.mkdirSync(path.join(d, "docs", "private"), { recursive: true });
+      fs.mkdirSync(path.join(d, "docs", "other"), { recursive: true });
+      fs.mkdirSync(path.join(d, "ontology", "concepts"), { recursive: true });
+    }
+    fs.writeFileSync(outside, "---\nsecret: OUTSIDE_999\n---\n## Leak\n");
+    fs.writeFileSync(path.join(peer, "docs", "public", "spec.md"), [
+      "---",
+      "logline: Guards the gate",
+      "status: living",
+      "---",
+      "",
+      "# Gate Spec",
+      "",
+      "```md",
+      "## Fake Fenced Heading",
+      "```",
+      "",
+      "## Behavior",
+      "Details here.",
+      "",
+      "## Edge Cases",
+      "More details.",
+    ].join("\n"));
+    fs.writeFileSync(path.join(peer, "docs", "private", "secret.md"), "---\nsecret: PRIV_CANARY_111\n---\n## Private Sec\n");
+    fs.writeFileSync(path.join(peer, "docs", "public", "fm-priv.md"), "---\nprivate: true\nsecret: FM_CANARY_222\n---\n## Hidden\n");
+    fs.writeFileSync(path.join(peer, "docs", "other", "unexported.md"), "---\nsecret: NOEXP_CANARY_333\n---\n## Internal\n");
+    fs.symlinkSync(outside, path.join(peer, "docs", "public", "sym.md"));
+    fs.writeFileSync(path.join(peer, "ax.json"), JSON.stringify({
+      name: "peer",
+      private_kinds: ["private"],
+      export_kinds: ["doc"],
+      search_sources: [
+        { kind: "doc", dir: "docs/public" },
+        { kind: "private", dir: "docs/private" },
+        { kind: "internal", dir: "docs/other" },
+      ],
+    }));
+    fs.writeFileSync(path.join(noManifest, "docs", "public", "u.md"), "---\nsecret: UNOPT_CANARY_444\n---\n## U\n");
 
+    const callerManifest = {
+      name: "caller",
+      peers: [
+        { name: "peer", path: "../peer" },
+        { name: "unopted", path: "../unopted" },
+      ],
+    };
+    fs.writeFileSync(path.join(caller, "ax.json"), JSON.stringify(callerManifest));
+    fs.writeFileSync(path.join(caller, "ontology", "concepts", "cards.json"), JSON.stringify([
+      {
+        id: "bad-show",
+        name: "Bad Show",
+        meaning: "m",
+        external_refs: [
+          { peer: "peer", id: "r1", path: "docs/public/spec.md", show: "yes" },
+          { peer: "peer", id: "r2", show: true },
+        ],
+      },
+    ]));
 
+    // checkRepo flags non-boolean show as problem and show:true without path as warning
+    const chk = checkRepo(caller);
+    assert.equal(chk.ok, false);
+    assert.ok(chk.problems.some((p) => p.code === "INVALID_EXTERNAL_REF" && p.message.includes("boolean")));
+    assert.ok(chk.warnings.some((w) => w.code === "INVALID_EXTERNAL_REF" && w.message.includes('without a "path"')));
+
+    // Allowed preview with show: true
+    const okRef = { peer: "peer", id: "gate-spec", path: "docs/public/spec.md", show: true };
+    const preview = readExternalRef(okRef, { root: caller, callerRoot: caller, manifest: callerManifest });
+    assert.equal(preview.where, "../peer/docs/public/spec.md");
+    assert.deepEqual(preview.head, ["logline: Guards the gate", "status: living"]);
+    assert.deepEqual(preview.sections, [
+      { line: 12, title: "Behavior" },
+      { line: 15, title: "Edge Cases" },
+    ]);
+    const lines = formatExternalRefLines(okRef, preview).join("\n");
+    assert.match(lines, /logline: Guards the gate/);
+    assert.match(lines, /Behavior \(L12\)/);
+    assert.doesNotMatch(lines, /Fake Fenced Heading/);
+
+    // Opt-in guard: without show: true returns null
+    assert.equal(readExternalRef({ peer: "peer", id: "gate-spec", path: "docs/public/spec.md" }, { root: caller, manifest: callerManifest }), null);
+
+    // Privacy / containment blocks
+    for (const [ref, canary] of [
+      [{ peer: "peer", id: "p", path: "docs/private/secret.md", show: true }, "PRIV_CANARY_111"],
+      [{ peer: "peer", id: "f", path: "docs/public/fm-priv.md", show: true }, "FM_CANARY_222"],
+      [{ peer: "peer", id: "n", path: "docs/other/unexported.md", show: true }, "NOEXP_CANARY_333"],
+      [{ peer: "unopted", id: "u", path: "docs/public/u.md", show: true }, "UNOPT_CANARY_444"],
+      [{ peer: "peer", id: "s", path: "docs/public/sym.md", show: true }, "OUTSIDE_999"],
+      [{ peer: "peer", id: "t", path: "../../outside.md", show: true }, "OUTSIDE_999"],
+    ]) {
+      const blocked = readExternalRef(ref, { root: caller, manifest: callerManifest });
+      assert.equal(blocked.blocked, true, JSON.stringify({ ref, blocked }));
+      assert.equal(JSON.stringify(blocked).includes(canary), false);
+    }
+
+    assert.equal(isPeerFileAllowed(peer, "docs/public/spec.md", { name: "peer" }).allowed, true);
+    assert.equal(isPeerFileAllowed(peer, "docs/private/secret.md", { name: "peer" }).allowed, false);
+
+    // Missing peer repo & missing file inside present peer
+    const absentPeer = readExternalRef({ peer: "not-here", id: "x", path: "docs/a.md", show: true }, { root: caller, manifest: callerManifest });
+    assert.deepEqual(absentPeer, { missing: true, repoExists: false, peer: "not-here", path: "docs/a.md" });
+    assert.match(formatExternalRefLines({ peer: "not-here", id: "x", path: "docs/a.md" }, absentPeer).join("\n"), /not checked out locally/);
+
+    const absentFile = readExternalRef({ peer: "peer", id: "x", path: "docs/public/nope.md", show: true }, { root: caller, manifest: callerManifest });
+    assert.deepEqual(absentFile, { missing: true, repoExists: true, peer: "peer", path: "docs/public/nope.md" });
+    assert.match(formatExternalRefLines({ peer: "peer", id: "x", path: "docs/public/nope.md" }, absentFile).join("\n"), /pull latest/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

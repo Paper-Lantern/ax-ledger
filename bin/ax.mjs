@@ -5,8 +5,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildBrief } from "../src/core/brief.mjs";
 import { checkRepo, formatCheckMarkdown, formatCheckSarif, formatCheckText } from "../src/core/check.mjs";
+import { DEFAULT_DOC_MAX, readDoc } from "../src/core/doc.mjs";
 import { compareBaseline, fileLevel, formatEvalTable, grepSearcher, loadEvalSet, runEval } from "../src/core/eval.mjs";
-import { mergeWithPeers, searchPeers } from "../src/core/federation.mjs";
+import { formatExternalRefLines, mergeWithPeers, readExternalRef, searchPeers } from "../src/core/federation.mjs";
 import { buildGraph, filterSubgraph, formatGraphMermaid, formatGraphText, lookupCards, lookupDecisions } from "../src/core/graph.mjs";
 import { initRepo } from "../src/core/init.mjs";
 import { cardNames, cardPaths, loadCards, loadDecisions, loadManifest, loadOrBuildIndex, normalizeStatus, realPathSafe, repoSynonymMap, safeResolveInside } from "../src/core/manifest.mjs";
@@ -33,6 +34,8 @@ Commands (English / Korean aliases):
       Hybrid BM25 + lifecycle filtering + automatic replacement forwarding. Use -- before flag-like queries.
   brief | 브리핑 "<task>" [--budget N] [--compact] [--with-peers | --함께] [--json]
       Build a character-budgeted pull briefing with deprecation/supersede warnings.
+  doc | 문서 <file> [sections...] [--find | --찾기 <word>] [--max N] [--from <line>] [--peer <name>] [--json]
+      Read a Markdown outline TOC, selected sections, paginated slice, or in-file matches within a char budget.
   graph | 그래프 [term] [--format text|json|mermaid] [--json]
       Show the concept, decision/ADR, deprecation, and external_refs graph.
   map | 지도 [--out <file>] [--with-eval]
@@ -59,6 +62,7 @@ const COMMAND_ALIAS = Object.assign(Object.create(null), {
   lookup: "lookup", "개념": "lookup",
   search: "search", "찾기": "search",
   brief: "brief", "브리핑": "brief",
+  doc: "doc", "문서": "doc",
   graph: "graph", "그래프": "graph",
   map: "map", "지도": "map",
   check: "check", "점검": "check",
@@ -93,6 +97,11 @@ const KNOWN_FLAGS = Object.assign(Object.create(null), {
   "--meaning": "value",
   "--hub": "value",
   "--since": "value",
+  "--find": "value",
+  "--찾기": "value",
+  "--max": "int",
+  "--from": "int",
+  "--peer": "value",
 });
 
 function die(msg, code = 2) {
@@ -203,7 +212,7 @@ function parseCli(argv) {
   return { opts, rest };
 }
 
-function formatCardText(c, manifest, graph) {
+function formatCardText(c, manifest, graph, { root = null, callerRoot = root } = {}) {
   const st = normalizeStatus(c.status);
   const paths = cardPaths(c, manifest.path_fields);
   const lines = [`=== Concept: ${c.name}${Array.isArray(c.aka) && c.aka.length ? ` (aka: ${c.aka.join(", ")})` : ""} ===`];
@@ -220,7 +229,10 @@ function formatCardText(c, manifest, graph) {
   if (inc.length) lines.push(`incoming: ${inc.join(", ")}`);
   if (Array.isArray(c.external_refs) && c.external_refs.length) {
     lines.push("external_refs:");
-    for (const r of c.external_refs) lines.push(`- [${r.peer}] ${r.id}${r.path ? ` (${r.path})` : ""}`);
+    for (const r of c.external_refs) {
+      const preview = r.show === true && root ? readExternalRef(r, { root, callerRoot, manifest }) : null;
+      lines.push(...formatExternalRefLines(r, preview));
+    }
   }
   return lines.join("\n");
 }
@@ -368,6 +380,20 @@ if (cmd === "mcp") {
     callerRoot,
   });
   console.log(asJson ? JSON.stringify(br, null, 2) : br.text);
+} else if (cmd === "doc") {
+  const [fileArg, ...sectionArgs] = args;
+  if (!fileArg) die("doc requires a file path", 2);
+  const res = readDoc(root, fileArg, {
+    sections: sectionArgs,
+    find: opts["--find"] ?? opts["--찾기"] ?? null,
+    fromLine: opts["--from"] ?? null,
+    maxChars: opts["--max"] ?? DEFAULT_DOC_MAX,
+    peer: opts["--peer"] ?? null,
+    cmdLabel,
+  });
+  if (res.exitCode === 2 && !asJson) die(res.error || res.text, 2);
+  console.log(asJson ? JSON.stringify(res, null, 2) : res.text);
+  process.exit(res.exitCode ?? (res.ok ? 0 : 1));
 } else if (cmd === "eval") {
   const { manifest } = loadManifest(root);
   let evalFile;
@@ -512,13 +538,24 @@ if (cmd === "mcp") {
     if (asJson) {
       console.log(JSON.stringify({
         match: cardRes.cards.length ? cardRes.match : "decision",
-        cards: cardRes.cards.map(({ _root, ...c }) => c),
+        cards: cardRes.cards.map(({ _root, ...c }) => ({
+          ...c,
+          ...(Array.isArray(c.external_refs)
+            ? {
+              external_refs: c.external_refs.map((r) => (
+                r?.show === true
+                  ? { ...r, preview: readExternalRef(r, { root, callerRoot, manifest }) }
+                  : r
+              )),
+            }
+            : {}),
+        })),
         decisions: decHits,
         ...(withPeers ? { peerMatches: peerHits } : {}),
       }, null, 2));
     } else {
       const blocks = [
-        ...cardRes.cards.map((c) => formatCardText(c, manifest, graph)),
+        ...cardRes.cards.map((c) => formatCardText(c, manifest, graph, { root, callerRoot })),
         ...decHits.map((d) => formatDecisionText(d, graph, decisions)),
       ];
       console.log(blocks.join("\n\n"));

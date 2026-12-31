@@ -2,9 +2,10 @@
 // Supports 1-hop & 2-hop hub peers, owner-side + caller-side privacy filters applied before limit,
 // caller-relative verified openPath, concept deduplication, and bucketed RRF merging.
 // Zero dependencies (Node 18+ standard library only).
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { loadCards, loadManifest, loadOrBuildIndex, realPathSafe, realPathWithAncestor, repoSynonymMap, toPosix } from "./manifest.mjs";
+import { cardPaths, loadCards, loadManifest, loadOrBuildIndex, realPathSafe, realPathWithAncestor, repoSynonymMap, safeResolveInside, toPosix } from "./manifest.mjs";
+import { parseFrontMatter } from "./markdown.mjs";
 import { findSuppressedAndForward, fuseRrf, mergeForwarded, scoreItems } from "./search.mjs";
 
 const BRIEF_KIND_ORDER = new Map([["concept", 0], ["decision", 1], ["adr", 2], ["doc", 3]]);
@@ -274,4 +275,282 @@ export function selectBriefPeerHits(peerRuns, { limit = 4, excerptLen = 120 } = 
       excerpt: raw.length > excerptLen ? `${raw.slice(0, excerptLen)}…` : raw,
     };
   });
+}
+
+const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})/;
+
+function cleanRefPath(rawPath) {
+  return String(rawPath ?? "").replace(/^optional:/, "").split("#")[0].trim();
+}
+
+function normRelPosix(p) {
+  return toPosix(path.posix.normalize(toPosix(cleanRefPath(p)))).replace(/^\.\//, "");
+}
+
+function matchesSearchSource(src, normRel) {
+  for (const p of src.paths ?? []) {
+    if (normRelPosix(p) === normRel) return true;
+  }
+  if (src.dir) {
+    const dirNorm = normRelPosix(src.dir).replace(/\/$/, "");
+    if (!dirNorm) return false;
+    const prefix = dirNorm === "." ? "" : `${dirNorm}/`;
+    if (prefix && !normRel.startsWith(prefix)) return false;
+    const inner = prefix ? normRel.slice(prefix.length) : normRel;
+    if (!inner) return false;
+    const segs = inner.split("/");
+    const recursive = src.recursive !== false;
+    if (!recursive && segs.length > 1) return false;
+    const maxDepth = src.max_depth ?? 4;
+    if (segs.length - 1 > maxDepth) return false;
+    const ext = src.ext ?? ".md";
+    if (ext && !normRel.endsWith(ext)) return false;
+    const ignore = Array.isArray(src.ignore) ? src.ignore : [];
+    const baseName = segs[segs.length - 1];
+    if (ignore.includes(baseName) || ignore.includes(inner) || ignore.includes(normRel)) return false;
+    const ignoreDirs = new Set([".git", "node_modules", ".ax-cache", ...(Array.isArray(src.ignore_dirs) ? src.ignore_dirs : [])]);
+    for (const dirSeg of segs.slice(0, -1)) {
+      if (ignoreDirs.has(dirSeg) || ignore.includes(dirSeg)) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+function isInsideDir(normDir, normRel, ext = ".md") {
+  const cleanDir = normRelPosix(normDir).replace(/\/$/, "");
+  if (!cleanDir) return false;
+  const prefix = cleanDir === "." ? "" : `${cleanDir}/`;
+  if (prefix && !normRel.startsWith(prefix)) return false;
+  if (ext && !normRel.endsWith(ext)) return false;
+  return true;
+}
+
+export function isPeerFileAllowed(peerDir, relFile, peerConfig = null) {
+  const realPeer = realPathSafe(peerDir);
+  const { manifest: ownerManifest, exists: hasManifest } = loadManifest(realPeer);
+  if (!hasManifest) {
+    return { allowed: false, reason: "Peer has no ax.json manifest (opt-in required for cross-repo reads)" };
+  }
+  const cleanPath = cleanRefPath(relFile);
+  if (!cleanPath || cleanPath.includes("\0")) {
+    return { allowed: false, reason: "Invalid relative path" };
+  }
+  if (path.isAbsolute(cleanPath) || /^[A-Za-z]:[\\/]/.test(cleanPath)) {
+    return { allowed: false, reason: "Path escapes peer root" };
+  }
+  const fullPath = safeResolveInside(realPeer, cleanPath);
+  if (!fullPath) {
+    return { allowed: false, reason: "Path escapes peer root" };
+  }
+  const normRel = toPosix(path.relative(realPeer, fullPath));
+  const ownerPrivate = new Set(Array.isArray(ownerManifest.private_kinds) ? ownerManifest.private_kinds : ["private"]);
+  const ownerExport = Array.isArray(ownerManifest.export_kinds) ? new Set(ownerManifest.export_kinds) : null;
+  const callerKinds = Array.isArray(peerConfig?.search?.kinds)
+    ? peerConfig.search.kinds
+    : (Array.isArray(peerConfig?.kinds) ? peerConfig.kinds : null);
+  const callerExcludeCards = Array.isArray(peerConfig?.search?.exclude_kinds)
+    ? peerConfig.search.exclude_kinds
+    : (Array.isArray(peerConfig?.exclude_kinds) ? peerConfig.exclude_kinds : null);
+  const excludeCardsSet = callerExcludeCards ? new Set(callerExcludeCards) : null;
+
+  // Frontmatter privacy check (only when file is present and readable)
+  if (existsSync(fullPath) && statSync(fullPath).isFile()) {
+    try {
+      const raw = readFileSync(fullPath, "utf8");
+      const { meta } = parseFrontMatter(raw);
+      if (String(meta.private ?? "").toLowerCase() === "true") {
+        return { allowed: false, reason: "Document is marked private in frontmatter" };
+      }
+      if (meta.kind !== undefined) {
+        const fmKinds = Array.isArray(meta.kind) ? meta.kind : [meta.kind];
+        if (fmKinds.some((k) => ownerPrivate.has(String(k ?? "").trim()))) {
+          return { allowed: false, reason: "Document frontmatter kind is private" };
+        }
+      }
+    } catch { /* unreadable handled by caller */ }
+  }
+
+  // Source ownership check
+  const matchedKinds = new Set();
+  for (const src of ownerManifest.search_sources ?? []) {
+    if (matchesSearchSource(src, normRel)) {
+      matchedKinds.add(src.kind || "doc");
+    }
+  }
+  for (const d of ownerManifest.adr_dirs ?? []) {
+    if (isInsideDir(d, normRel, ".md")) matchedKinds.add("decision");
+  }
+  for (const t of ownerManifest.decision_tables ?? []) {
+    if (normRelPosix(t) === normRel) matchedKinds.add("decision");
+  }
+  if (ownerManifest.concepts_dir && isInsideDir(ownerManifest.concepts_dir, normRel, ".json")) {
+    matchedKinds.add("concept");
+  }
+  for (const k of matchedKinds) {
+    if (ownerPrivate.has(k)) {
+      return { allowed: false, reason: "Blocked by peer private_kinds policy" };
+    }
+  }
+
+  // Concept card ownership check
+  const { cards: ownerCards } = loadCards(realPeer, ownerManifest);
+  const matchingCards = ownerCards.filter((c) =>
+    cardPaths(c, ownerManifest.path_fields).some((p) => normRelPosix(p) === normRel),
+  );
+  let ownedByAllowedCard = false;
+  let blockedByCard = false;
+  for (const c of matchingCards) {
+    const ck = c.kind ?? null;
+    if (isCardAllowedByPrivacy(ck, ownerManifest, excludeCardsSet)) {
+      ownedByAllowedCard = true;
+    } else if (ck && (ownerPrivate.has(ck) || excludeCardsSet?.has(ck))) {
+      blockedByCard = true;
+    }
+  }
+  if (blockedByCard && !ownedByAllowedCard) {
+    return { allowed: false, reason: "Blocked by peer private concept card" };
+  }
+
+  // Owner export_kinds allowlist
+  if (ownerExport !== null) {
+    const okByKind = [...matchedKinds].some((k) => ownerExport.has(k));
+    const okByCard = ownedByAllowedCard && ownerExport.has("concept");
+    if (!okByKind && !okByCard) {
+      return { allowed: false, reason: "Not in peer export_kinds allowlist" };
+    }
+  }
+
+  // Caller kinds allowlist
+  if (callerKinds !== null && matchedKinds.size > 0) {
+    const okByKind = [...matchedKinds].some((k) => callerKinds.includes(k));
+    const okByCard = ownedByAllowedCard && callerKinds.includes("concept");
+    if (!okByKind && !okByCard) {
+      return { allowed: false, reason: "Excluded by peer kinds filter" };
+    }
+  }
+
+  return { allowed: true, fullPath, normRel, peerDir: realPeer, ownerManifest };
+}
+
+export function readExternalRef(ref, { root, callerRoot = root, manifest = null, maxHeadLines = 16, maxSections = 20 } = {}) {
+  if (!ref || ref.show !== true || !ref.peer || !ref.path) return null;
+  const peerName = String(ref.peer).trim();
+  if (!peerName || peerName === "." || peerName === ".." || peerName.includes("/") || peerName.includes("\\") || path.isAbsolute(peerName)) {
+    return { blocked: true, reason: "Invalid peer name" };
+  }
+  const cleanPath = cleanRefPath(ref.path);
+  const normLex = path.posix.normalize(toPosix(cleanPath));
+  if (!cleanPath || cleanPath.includes("\0") || path.isAbsolute(cleanPath) || /^[A-Za-z]:[\\/]/.test(cleanPath) || normLex === ".." || normLex.startsWith("../")) {
+    return { blocked: true, reason: "External ref path escapes peer root" };
+  }
+
+  const absRoot = realPathSafe(root);
+  const absCaller = realPathSafe(callerRoot ?? root);
+  let peerCfg = null;
+  let peerDir = null;
+  for (const p of manifest?.peers ?? []) {
+    const pd = peerRootOf(absRoot, p);
+    if (p?.name === peerName || (pd && path.basename(pd) === peerName)) {
+      peerCfg = p;
+      peerDir = pd;
+      break;
+    }
+  }
+  if (!peerCfg) {
+    const v = validatePeerPath(absRoot, `../${peerName}`);
+    if (!v.ok) return { blocked: true, reason: "Peer path escapes sibling workspace" };
+    peerDir = v.absDir;
+  } else if (!peerDir) {
+    return { blocked: true, reason: "Peer path escapes sibling workspace" };
+  }
+
+  if (!existsSync(peerDir) || !statSync(peerDir).isDirectory()) {
+    return { missing: true, repoExists: false, peer: peerName, path: cleanPath };
+  }
+  const fullPath = safeResolveInside(peerDir, cleanPath);
+  if (!fullPath) {
+    return { blocked: true, reason: "External ref path escapes peer root" };
+  }
+  if (!existsSync(fullPath) || !statSync(fullPath).isFile()) {
+    return { missing: true, repoExists: true, peer: peerName, path: cleanPath };
+  }
+
+  const perm = isPeerFileAllowed(peerDir, cleanPath, peerCfg);
+  if (!perm.allowed) {
+    return { blocked: true, reason: perm.reason };
+  }
+
+  let raw = "";
+  try {
+    raw = readFileSync(fullPath, "utf8").replace(/^\uFEFF/, "");
+  } catch {
+    return { missing: true, repoExists: true, peer: peerName, path: cleanPath };
+  }
+  const lines = raw.split(/\r?\n/);
+  const { bodyStartLine } = parseFrontMatter(raw);
+
+  const allHead = bodyStartLine > 1
+    ? lines.slice(1, bodyStartLine - 2).filter((l) => {
+      const t = l.trim();
+      return t && !t.startsWith("#");
+    })
+    : [];
+  const head = allHead.slice(0, maxHeadLines);
+  const truncatedHead = Math.max(0, allHead.length - head.length);
+
+  const allSections = [];
+  let fenceChar = null;
+  let fenceLen = 0;
+  for (let i = Math.max(0, bodyStartLine - 1); i < lines.length; i++) {
+    const line = lines[i];
+    const fm = line.match(FENCE_OPEN_RE);
+    if (fm) {
+      const marker = fm[1];
+      if (!fenceChar) {
+        fenceChar = marker[0];
+        fenceLen = marker.length;
+      } else if (marker[0] === fenceChar && marker.length >= fenceLen && line.trim() === marker) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+      continue;
+    }
+    if (!fenceChar) {
+      const hm = line.match(/^ {0,3}##\s+(.+?)\s*#*\s*$/);
+      if (hm) {
+        allSections.push({ line: i + 1, title: hm[1].trim() });
+      }
+    }
+  }
+  const sections = allSections.slice(0, maxSections);
+  const truncatedSections = Math.max(0, allSections.length - sections.length);
+
+  return {
+    where: resolvePeerOpenPath(absCaller, perm.peerDir, perm.normRel),
+    head,
+    ...(truncatedHead > 0 ? { truncatedHead } : {}),
+    sections,
+    ...(truncatedSections > 0 ? { truncatedSections } : {}),
+  };
+}
+
+export function formatExternalRefLines(ref, preview) {
+  const out = [`- [${ref.peer}] ${ref.id}${ref.path ? ` (${preview?.where ?? ref.path})` : ""}`];
+  if (!preview) return out;
+  if (preview.blocked) {
+    out.push(`  (preview blocked: ${preview.reason})`);
+  } else if (preview.missing) {
+    out.push(preview.repoExists
+      ? "  (file not found in peer — pull latest)"
+      : `  (peer "${ref.peer}" not checked out locally — open ${ref.path} in ${ref.peer})`);
+  } else {
+    for (const l of preview.head ?? []) out.push(`  ${l}`);
+    if (preview.truncatedHead) out.push(`  … (+${preview.truncatedHead} more frontmatter lines)`);
+    if (preview.sections?.length) {
+      const secText = preview.sections.map((s) => `${s.title} (L${s.line})`).join(" · ");
+      out.push(`  sections: ${secText}${preview.truncatedSections ? ` · … (+${preview.truncatedSections} more)` : ""}`);
+    }
+  }
+  return out;
 }

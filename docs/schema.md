@@ -68,10 +68,12 @@ Supported frontmatter fields:
   "where": ["docs/decisions/ADR-0005-event-outbox.md"],
   "related": ["retry-policy"],
   "external_refs": [
-    { "peer": "core-engine", "id": "idempotency-keys", "path": "docs/idempotency.md" }
+    { "peer": "core-engine", "id": "idempotency-keys", "path": "docs/idempotency.md", "show": true }
   ]
 }
 ```
+
+- Setting `"show": true` on an `external_refs` entry enables opt-in preview of the referenced peer document's YAML frontmatter and fence-aware `##` section headings (with 1-based line numbers) in `ax lookup` and MCP `ax_lookup`. Previews strictly enforce opt-in peer `ax.json` manifests, sibling path containment, `private_kinds` / `export_kinds`, and frontmatter `private: true` / private `kind` checks. Non-boolean `show` values fail `ax check` (`INVALID_EXTERNAL_REF`).
 
 ### Synonym Expansion Semantics
 
@@ -92,3 +94,5 @@ Deprecated concepts (`status.value: "deprecated"`, `"retired"`, `"obsolete"`, `"
 ```
 
 `ax check` rejects deprecated concepts without a replacement, dangling `replaced_by` targets, deprecated-to-deprecated chains, active concepts nested under a deprecated `part_of` parent, and active cards pointing exclusively at retired documents (`ACTIVE_CARD_ON_RETIRED_DOC`).
+
+Files located inside `_archive/`, `archive/`, or `archived/` directories are automatically skipped when scanning for `STALE_DOC_CITES_RETIRED_DECISION` drift warnings even when no frontmatter `status: archive` header is present.

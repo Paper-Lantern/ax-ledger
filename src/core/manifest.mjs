@@ -5,14 +5,14 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { applySupersedeGraph, estimateTokens, findStaleDecisionRefs, parseAdrFile, parseDecisionTable, parseMarkdownSections } from "./markdown.mjs";
+import { applySupersedeGraph, estimateTokens, findStaleDecisionRefs, isArchivePath, parseAdrFile, parseDecisionTable, parseMarkdownSections } from "./markdown.mjs";
 import { buildSynonymMap } from "./search.mjs";
 import { normName } from "./tokenize.mjs";
 
 export const DEFAULT_PATH_FIELDS = ["where", "docs", "code", "data"];
 export const DEFAULT_EDGE_FIELDS = ["related", "guards", "part_of"];
 export const NON_CARD_FILES = new Set(["ax.json", "evals.json", "search_evals.json", "peers.json"]);
-export const INDEX_VERSION = 6;
+export const INDEX_VERSION = 7;
 
 const ROOT_DOC_CANDIDATES = ["README.md", "AGENTS.md", "CLAUDE.md", "ARCHITECTURE.md", "CONTRIBUTING.md", "DESIGN.md"];
 const CHANGELOG_CANDIDATES = ["CHANGELOG.md"];
@@ -351,7 +351,7 @@ export function buildRepoIndex(root, manifest = loadManifest(root).manifest, car
           if (adr.replacedByFiles?.length) s.replacedByFiles = adr.replacedByFiles;
           if (adr.statusCanonical) s.statusCanonical = adr.statusCanonical;
         }
-      } else if (retiredDecisions.length && !decisionTableFiles.has(rel) && rel.endsWith(".md")) {
+      } else if (retiredDecisions.length && !decisionTableFiles.has(rel) && rel.endsWith(".md") && !isArchivePath(rel)) {
         try {
           const rawDoc = readFileSync(f, "utf8");
           const staleRefs = findStaleDecisionRefs(rawDoc, retiredDecisions, { relPath: rel });

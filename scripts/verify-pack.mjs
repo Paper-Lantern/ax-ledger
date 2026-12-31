@@ -56,6 +56,7 @@ try {
     "src/core/eval.mjs",
     "src/core/federation.mjs",
     "src/core/manifest.mjs",
+    "src/core/doc.mjs",
     "src/mcp/server.mjs",
     "src/map/render-html.mjs",
   ];
@@ -85,6 +86,12 @@ try {
   const brf = runCli(["brief", "Retry-After"]);
   assert.equal(brf.status, 0, brf.stderr);
   assert.match(brf.stdout, /AX Brief/);
+  const docToc = runCli(["doc", "docs/limits.md"]);
+  assert.equal(docToc.status, 0, docToc.stderr);
+  assert.match(docToc.stdout, /#2 Rate Limiter/);
+  const docSec = runCli(["doc", "docs/limits.md", "#2"]);
+  assert.equal(docSec.status, 0, docSec.stderr);
+  assert.match(docSec.stdout, /Returns 429/);
   const mapOut = path.join(tmp, "map.html");
   const mapRes = runCli(["map", "--out", mapOut]);
   assert.equal(mapRes.status, 0, mapRes.stderr);
