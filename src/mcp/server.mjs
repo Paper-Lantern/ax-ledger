@@ -15,7 +15,7 @@ const PKG_VERSION = JSON.parse(
 ).version;
 
 const MAX_FRAME_BYTES = 10 * 1024 * 1024;
-const READ_ONLY_ANNOTATIONS = { readOnlyHint: true, idempotentHint: true, openWorldHint: false };
+const READ_ONLY_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
 export const MCP_TOOLS = [
   {

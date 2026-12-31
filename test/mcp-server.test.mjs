@@ -64,9 +64,17 @@ test("MCP stdio server handles both newline-delimited and Content-Length framed 
   assert.equal(r4.status, 0, r4.stderr);
   assert.equal(JSON.parse(r4.stdout.trim()).id, 4);
 
-  // Strict JSON-RPC errors and readOnlyHint annotations
+  // Strict JSON-RPC errors and complete read-only MCP tool annotations
   const list = handleMcpMessage(HUB, { jsonrpc: "2.0", id: 5, method: "tools/list" });
-  assert.ok(list.result.tools.every((t) => t.annotations?.readOnlyHint === true));
+  assert.ok(
+    list.result.tools.every(
+      (t) =>
+        t.annotations?.readOnlyHint === true &&
+        t.annotations?.destructiveHint === false &&
+        t.annotations?.idempotentHint === true &&
+        t.annotations?.openWorldHint === false,
+    ),
+  );
   assert.equal(handleMcpMessage(HUB, [{ jsonrpc: "2.0", id: 6, method: "ping" }]).error.code, -32600);
   assert.equal(handleMcpMessage(HUB, { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "ax_search", arguments: {} } }).error.code, -32602);
   assert.equal(handleMcpMessage("/no/such/ax-root-xyz", { jsonrpc: "2.0", id: 8, method: "tools/call", params: { name: "ax_list" } }).result.isError, true);
