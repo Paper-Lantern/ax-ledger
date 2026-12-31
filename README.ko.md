@@ -4,6 +4,7 @@
 
 ![Node 18+ Zero Dependencies](https://img.shields.io/badge/node-18%2B%20·%20zero%20deps-246353)
 [![License: MIT](https://img.shields.io/badge/license-MIT-6b6a64)](LICENSE)
+[![M8ven Score](https://m8ven.ai/badge/mcp/paper-lantern-ax-ledger-utgcd2?v=0c9493dd2be1af714a2f5548934d98c1)](https://m8ven.ai/mcp/paper-lantern-ax-ledger-utgcd2?s=readme)
 
 **라이브 인터랙티브 지도:** [paper-lantern.github.io/ax-ledger](https://paper-lantern.github.io/ax-ledger/) · **공개 글:** [한국어](https://paper-lantern.github.io/posts/ax-ledger-zero-json-ko/) / [EN](https://paper-lantern.github.io/posts/ax-ledger-zero-json-decision-lifecycle/)
 
